@@ -35,12 +35,20 @@ jobs:
           node <<'NODE'
           const fs = require('node:fs');
           const root = process.env.SITE_URL.replace(/\/$/, '');
-          const html = fs.readFileSync('docs/index.html', 'utf8')
-            .replaceAll('__SITE_URL__', root)
-            .replaceAll('content="assets/social-card.png"', `content="${root}/assets/social-card.png"`);
-          fs.writeFileSync('docs/index.html', html);
+          const sitePages = [
+            { path: 'docs/index.html', route: '/' },
+            { path: 'docs/openai-skydive-alternative/index.html', route: '/openai-skydive-alternative/' },
+            { path: 'docs/autoworker-alternative/index.html', route: '/autoworker-alternative/' }
+          ];
+          for (const page of sitePages) {
+            const html = fs.readFileSync(page.path, 'utf8')
+              .replaceAll('__SITE_URL__', root)
+              .replaceAll('content="assets/social-card.png"', `content="${root}/assets/social-card.png"`);
+            fs.writeFileSync(page.path, html);
+          }
           fs.writeFileSync('docs/robots.txt', `User-agent: *\nAllow: /\nSitemap: ${root}/sitemap.xml\n`);
-          fs.writeFileSync('docs/sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${root}/</loc></url></urlset>\n`);
+          const sitemapUrls = sitePages.map(page => `<url><loc>${root}${page.route}</loc></url>`).join('');
+          fs.writeFileSync('docs/sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${sitemapUrls}</urlset>\n`);
           NODE
       - uses: actions/upload-pages-artifact@v3
         with:
