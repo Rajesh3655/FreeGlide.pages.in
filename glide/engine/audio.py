@@ -5,6 +5,8 @@ import wave
 import os
 import subprocess
 import shutil
+import base64
+import requests
 from ..settings import OS, LOUDNESS
 try:
     import sounddevice as sd
@@ -70,6 +72,83 @@ def record(task):
     return out.getvalue()
 
 
+def transcribe_voice(cfg, key, audio, stop):
+    """Turn a captured command into text with the selected provider when supported."""
+    if stop.is_set():
+        return ""
+
+    name = cfg.provider
+    headers = {"Authorization": "Bearer "+key} if key and key!="connected" else {}
+    try:
+        if name == "openai":
+            response = requests.post("https://api.openai.com/v1/audio/transcriptions",
+                headers=headers, data={"model":"gpt-transcribe"},
+                files={"file":("freeglide.wav",audio,"audio/wav")}, timeout=(12,75), allow_redirects=False)
+            field = "text"
+        elif name == "deepseek":
+            response = requests.post("https://api.deepseek.com/v1/tools/asr", headers=headers,
+                files={"file":("freeglide.wav",audio,"audio/wav")}, timeout=(12,75), allow_redirects=False)
+            field = "text"
+        elif name == "router":
+            response = requests.post("https://openrouter.ai/api/v1/audio/transcriptions", headers=headers,
+                json={"model":"openai/whisper-large-v3",
+                      "input_audio":{"data":base64.b64encode(audio).decode("ascii"),"format":"wav"}},
+                timeout=(12,75), allow_redirects=False)
+            field = "text"
+        elif name == "chatgpt":
+            from . import connect
+            token = connect.token()
+            data = base64.b64encode(audio).decode("ascii")
+            response = requests.post(connect.API+"/responses",
+                headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"},
+                json={"model":cfg.models[name],"store":False,
+                      "instructions":"Transcribe the spoken command exactly. Return only the words you hear, in the original language.",
+                      "input":[{"role":"user","content":[
+                          {"type":"input_audio","audio_url":"data:audio/wav;base64,"+data}]}]},
+                timeout=(12,75), allow_redirects=False)
+            field = "output_text"
+        elif name == "custom":
+            from .providers import endpoint
+            response = requests.post(endpoint(name,cfg.endpoint)+"/audio/transcriptions", headers=headers,
+                data={"model":cfg.models.get(name,"whisper-1")},
+                files={"file":("freeglide.wav",audio,"audio/wav")}, timeout=(12,75), allow_redirects=False)
+            field = "text"
+        else:
+            return transcribe_local(audio,stop)
+    except requests.RequestException:
+        raise RuntimeError("AI speech recognition could not connect. Check your provider access and try again.") from None
+
+    if stop.is_set():
+        return ""
+    if response.status_code in (401,403):
+        raise PermissionError
+    if response.status_code == 429:
+        raise RuntimeError("Speech recognition usage limit reached. Check your provider plan or try again later.")
+    if not response.ok:
+        if name == "chatgpt" and response.status_code in (400,404,422):
+            raise RuntimeError("This ChatGPT model cannot hear audio. Choose an audio-capable model or use Google Gemini, OpenAI API, DeepSeek, or OpenRouter for voice input.")
+        if name == "custom" and response.status_code in (404,405,422):
+            try:
+                return transcribe_local(audio,stop)
+            except (RuntimeError,ValueError):
+                raise RuntimeError("This server has no speech-to-text endpoint and Windows dictation is unavailable. Choose a supported AI speech provider or install a Windows speech language.") from None
+        label = {"openai":"OpenAI", "deepseek":"DeepSeek", "router":"OpenRouter",
+                 "chatgpt":"ChatGPT", "custom":"Your server"}.get(name,"AI provider")
+        raise RuntimeError(f"{label} speech recognition failed. Check the provider's audio access and try again.")
+    try:
+        payload = response.json()
+        text = payload.get(field,"")
+        if name == "chatgpt" and not text:
+            text = "".join(part.get("text","") for item in payload.get("output",[])
+                           for part in item.get("content",[]) if part.get("type")=="output_text")
+    except (ValueError,AttributeError,TypeError):
+        raise RuntimeError("The speech model returned an unreadable transcript. Please try again.") from None
+    text = str(text).strip()
+    if not text:
+        raise ValueError("No speech was recognized. Speak clearly, then pause and try again.")
+    return text
+
+
 def transcribe_local(wav, stop):
     """Use the Windows desktop speech recognizer with an in-memory WAV on stdin."""
     if OS != "Windows":
@@ -99,6 +178,6 @@ $engine.Dispose()
     except (OSError,subprocess.SubprocessError):
         raise ValueError("Windows dictation is unavailable. Try typing instead.") from None
     if result.returncode:
-        raise ValueError("Couldn't recognize speech. Check your Windows speech language or type instead.")
+        raise ValueError("Windows speech recognition couldn't transcribe that. Add the matching Windows speech language, or choose Gemini, OpenAI API, DeepSeek or OpenRouter for model-based voice input.")
     return result.stdout.decode("utf-8-sig").strip()
 

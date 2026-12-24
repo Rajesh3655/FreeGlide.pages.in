@@ -26,7 +26,7 @@ For a source checkout, double-click `start-windows.bat` on Windows or run `sh st
 - **ChatGPT** supports browser sign-in when the account and OpenAI’s current offering allow it. OpenAI API keys use separate API billing.
 - **Claude, DeepSeek and OpenRouter** support API keys; OpenRouter also offers browser sign-in. Direct API access and subscription access are separate.
 - **Local servers** can connect over a trusted OpenAI-compatible `/v1` endpoint. HTTPS is required for network hosts; HTTP is accepted only on loopback addresses.
-- On Windows, other providers can use local Windows speech recognition and local text-to-speech. Choose a Windows voice and speed in **Settings → Voice**.
+- Voice requests use the selected provider's speech service when available: Gemini audio, OpenAI GPT-Transcribe, DeepSeek speech recognition, OpenRouter Whisper, or an audio-capable ChatGPT model. Windows dictation is the fallback for providers without a speech endpoint. Choose a reply voice and speed in **Settings → Voice**. Cloud transcription may use provider credits.
 - In **Settings → AI & Models**, choose an available provider and a vision-capable model. Connect the provider first to load its available models.
 
 ## Stay in control
@@ -40,7 +40,7 @@ For a source checkout, double-click `start-windows.bat` on Windows or run `sh st
 
 ## Privacy
 
-The selected AI provider receives the user request and the screenshot needed to perform it. Gemini Live also receives voice audio. Other providers can use Windows speech recognition locally. Freeglide does not save screen frames or audio to disk. Provider keys use the operating system credential store. Text history and settings are stored under `~/.freeglide/` and can be deleted in **Settings → Privacy**. Review the selected provider’s data terms before connecting. On Google’s free tier, Google may use submitted data to improve its products.
+The selected AI provider receives the user request and the screenshot needed to perform it. Voice audio is sent to the selected provider's speech service when available; Windows dictation runs locally for other providers. Freeglide does not save screen frames or audio to disk. Provider keys use the operating system credential store. Text history and settings are stored under `~/.freeglide/` and can be deleted in **Settings → Privacy**. Review the selected provider’s data terms before connecting. On Google’s free tier, Google may use submitted data to improve its products.
 
 ## Publish the website on GitHub Pages
 

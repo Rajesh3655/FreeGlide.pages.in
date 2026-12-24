@@ -230,7 +230,7 @@ class Connections(QWidget):
         self.model.setCurrentIndex(max(0,idx))
         self.model.show()
         self.setup.allow.setText("Use this model")
-        text = ("Using ChatGPT plan. Choose a model with vision." if name=="chatgpt"
+        text = ("Using ChatGPT plan. Choose a vision model; audio-capable models are marked Voice." if name=="chatgpt"
                 else "Connected. Choose a model with vision.")
         if self.filter and idx < 0:
             text = "No matching vision model on OpenRouter. Choose another model or use a direct key."

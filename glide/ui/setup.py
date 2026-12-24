@@ -14,7 +14,7 @@ from ..engine.speech import system_voices
 
 PAGES = ["understood", "key", "screen", "control", "microphone", "shortcut"]
 COPY = {
-    "understood": ("Before you start", "Your selected AI receives requests and screen images. Gemini also receives voice audio. On the free tier Google may use them to improve its products. Close banking and private windows."),
+    "understood": ("Before you start", "Your selected AI receives requests and screen images. When you use voice, Freeglide may send audio to that provider for transcription. Windows dictation runs locally when a provider has no speech service. Close private windows before sharing your screen."),
     "key": ("Choose your AI", "Your provider receives the screen images for each task. Credentials are protected by your system keyring."),
     "screen": ("See your screen", "Freeglide needs an image to locate things. Without this permission, screen tasks are off."),
     "control": ("Control mouse and keyboard", "Allow desktop actions and global shortcuts. Skip to use guidance only."),
@@ -199,7 +199,7 @@ class Preferences(QDialog):
             rate.setValue(self.cfg.voice_rate)
             self.fields["voice_rate"] = rate.value
             self.form.addRow("Windows speed · 0 is normal",rate)
-            self.form.addRow(label("Automatic uses Google audio in Gemini Live and Windows speech for other models. Select Windows local for faster spoken transcripts in Live too."))
+        self.form.addRow(label("Voice recognition uses the selected provider's speech service when available. OpenAI API, DeepSeek and OpenRouter use their speech-to-text services; audio-capable ChatGPT models can transcribe directly. Other providers use Windows dictation when available. Cloud transcription may use provider credits."))
         self.device = QComboBox()
         self.device.addItem("System default", None)
         from ..engine.audio import sd
@@ -220,7 +220,7 @@ class Preferences(QDialog):
             self.form.addRow("Note text" if k=="ink" else "Note background", b)
             self.fields[k] = b.text
         self.page("Privacy")
-        self.form.addRow(label("Your selected service receives requests, screen images and saved preferences. Gemini also receives voice. Other providers use Windows dictation. Freeglide saves no audio or screenshots. Text history stays on this computer."))
+        self.form.addRow(label("Your selected service receives requests and screen images. Voice audio goes to its speech service when available; Windows dictation stays on this computer. Freeglide saves no audio or screenshots. Text history stays on this computer."))
         self.form.addRow(button("Manage connections or remove keys", self.providers))
         self.form.addRow(button("Delete history", lambda: self.erase("Delete history")))
         self.form.addRow(label("Remembered preferences"))

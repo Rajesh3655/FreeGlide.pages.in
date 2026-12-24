@@ -85,8 +85,14 @@ def catalog(name,key,address=""):
     check(resp,name)
     payload = resp.json()
     if name=="chatgpt":
-        models = {m["slug"]:m.get("display_name",m["slug"]) for m in payload["models"]
-                  if m.get("visibility")=="list" and "image" in (m.get("input_modalities") or ["image"])}
+        models = {}
+        for m in payload["models"]:
+            modalities = m.get("input_modalities") or ["image"]
+            if m.get("visibility")!="list" or "image" not in modalities:
+                continue
+            code = m["slug"]
+            title = m.get("display_name",code)
+            models[code] = title+(" · Voice" if "audio" in modalities else "")
     else:
         models = {}
         for m in payload["data"]:

@@ -7,7 +7,7 @@ from ..control.screen import capture, different
 from ..safety import needs_ok, describe, validate
 from ..control.guard import Guard, TakenOver
 from ..safety import guidance, VISUAL, SECRET
-from .audio import speak, record, transcribe_local
+from .audio import speak, record, transcribe_voice
 from .providers import ask_provider
 from .lite import ask_model, MAX_STEPS
 
@@ -178,8 +178,8 @@ class Task:
                 self.volume = 0
             self.check()
             if self.cfg.provider!="gemini":
-                self.update("Thinking","Transcribing on this PC…")
-                self.request = transcribe_local(audio,self.stop)
+                self.update("Thinking","Recognizing your voice with the selected provider…")
+                self.request = transcribe_voice(self.cfg,self.key,audio,self.stop)
                 self.check()
                 audio = None
                 if not self.request or self.request.lower().strip(".! ")=="stop":
