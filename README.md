@@ -6,7 +6,7 @@ The Gemini Live engine supports continuous voice and screen sharing. You can als
 
 ## Windows download
 
-Download the [latest Windows 64-bit installer](docs/downloads/Freeglide-Setup.exe). It installs per Windows user and does not require Python. The installer is unsigned and Windows may show an unknown publisher notice. The app can also run from its packaged folder; keep the adjacent `_internal` folder beside `Freeglide.exe`.
+Download the [latest Windows 64-bit installer](docs/downloads/Freeglide-Setup.exe). It installs per Windows user and does not require Python. If Freeglide is open during an upgrade, Setup detects it and asks to close it before replacing application files. The installer is currently unsigned, so Microsoft Defender SmartScreen may show a “Windows protected your PC” or unknown publisher warning. Only download it from the official Freeglide site. The app can also run from its packaged folder; keep the adjacent `_internal` folder beside `Freeglide.exe`.
 
 ## Start from source
 
