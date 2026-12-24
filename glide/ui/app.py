@@ -124,7 +124,7 @@ class Bar(QWidget):
         self.mute.hide()
         self.stop_button = button("Stop", self.halt, "stop")
         menu_btn = button("Menu", self.toggle_menu, "icon", "menu")
-        self.close_btn = button("Minimize Freeglide", self.minimize, "icon", "close")
+        self.close_btn = button("Quit Freeglide", self.close, "icon", "close")
         for w in (self.logo, self.draft, self.go, self.mic, self.mute, self.stop_button, menu_btn, self.close_btn):
             row.addWidget(w)
         self.close_btn.hide()
@@ -166,6 +166,7 @@ class Bar(QWidget):
         self.continue_key.setEnabled(False)
         self.menu = QMenu(self)
         self.menu.addAction("Open", self.reveal)
+        self.menu.addAction("Hide to tray", self.minimize)
         self.switch_ai = self.menu.addAction("AI provider", self.connections)
         self.usage_link = self.menu.addAction("Manage ChatGPT usage",lambda:QDesktopServices.openUrl(QUrl(USAGE)))
         self.usage_link.setVisible(False)
@@ -504,8 +505,8 @@ class Bar(QWidget):
         QApplication.quit()
 
     def closeEvent(self, e):
-        e.ignore()
-        self.minimize()
+        e.accept()
+        self.quit()
 
     def halt(self):
         if self.task:
