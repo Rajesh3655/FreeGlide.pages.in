@@ -3,6 +3,8 @@ import threading
 from ..control.desktop import Desktop, Stopped
 from ..control.screen import capture
 from ..safety import needs_ok, describe, validate
+from ..control.guard import Guard, TakenOver
+from ..safety import guidance, VISUAL, SECRET
 from .audio import speak, record
 from .lite import ask_model, MAX_STEPS
 
@@ -11,6 +13,9 @@ class Task:
     def __init__(self, ui, request, voice):
         self.ui, self.request, self.voice = ui, request, voice
         self.stop, self.finish = threading.Event(), threading.Event()
+        self.guard = Guard(self.stop)
+        self.number = None
+        self.failures = 0
         self.cfg = ui.cfg
         self.practice = ui.practice.isChecked() or not self.cfg.control
         self.key = ui.key
@@ -33,9 +38,21 @@ class Task:
 
     def action(self, a):
         self.check()
+        self.guard.check()
+        a["window"] = self.ui.target_name
         ok = needs_ok(a)
         validate(a)
         kind = a["action"]
+        if kind == "look":
+            self.number = int(a["monitor"])
+            return True
+        if kind not in VISUAL and guidance(self.request):
+            if "x" in a and "y" in a:
+                self.ui.call(lambda: self.ui.point(*self.desktop.xy(a), 5000))
+            self.report("Guidance only. Say ‘now do it’ to act.")
+            return False
+        if kind in ("type","key") and (SECRET.search(a["window"]) or SECRET.search(self.request)):
+            raise ValueError("Please enter sensitive information yourself.")
         if kind in ("ask", "done"):
             self.report(a.get("say", "") or "Done.")
             return False
@@ -55,7 +72,10 @@ class Task:
                 return False
             self.desktop.expected = None
         self.update("Acting", describe(a))
+        self.guard.check()
         self.desktop.execute(a, self.stop)
+        if kind == 'type':
+            self.last_text = a.get('text','')
         self.history.append(describe(a))
         if kind == "point":
             self.report(a.get("say", "") or "It is right here.")
@@ -82,15 +102,17 @@ class Task:
             self.update("Listening", "Speak, then pause")
             audio = record(self)
             self.check()
-        self.desktop = Desktop(self.ui, self.stop)
+        self.desktop = Desktop(self.ui, self.stop, self.guard)
         for step in range(MAX_STEPS):
             self.check()
+            self.guard.fresh()
             self.update("Thinking")
-            self.desktop.monitor, jpeg = capture(self.ui)
+            self.desktop.monitor, jpeg = capture(self.ui, self.number)
             prompt = f"User preferences: {self.cfg.instructions}\\n"
             prompt += f"Earlier request for context only: {self.context}\n"
             prompt += f"Request: {self.request}" if self.request else "The request is in the attached audio."
             prompt += "\nActions taken so far:\n" + ("\n".join(self.history[-12:]) or "none")
+            prompt += f"\nDisplay {self.ui.display[0]} of {self.ui.display[1]}."
             clip = audio if step == 0 else None
             a = ask_model(self.key, prompt, jpeg, clip, self.stop, lambda s: self.update("Thinking", s))
             self.check()
@@ -98,8 +120,27 @@ class Task:
                 self.request = str(a.get("heard", "")).strip()
                 if not self.request:
                     return self.update("Ready", "I didn't catch that. Try again.")
-            self.desktop.check_takeover()
-            if not self.action(a):
-                return
-            self.desktop.pause(self.stop, 1)
+            try:
+                self.desktop.check_takeover()
+                if not self.action(a):
+                    return
+                self.verify(a, jpeg)
+            except TakenOver:
+                self.history.append("User took over. Inspect the new state. Never repeat an old action.")
+                continue
         self.report(f"I stopped after {MAX_STEPS} steps.")
+
+    def verify(self, a, before):
+        if a["action"] in VISUAL:
+            return
+        self.desktop.pause(self.stop, {"Deliberate":1.2,"Balanced":.65,"Fast":.35}[self.cfg.speed])
+        _, after = capture(self.ui,self.number)
+        if after == before:
+            self.failures += 1
+            self.history.append("No visible change. Check expected result and use another approach.")
+            if self.failures >= 3 or needs_ok(a):
+                raise ValueError("I couldn't verify the result. Please check before trying again.")
+        else:
+            self.failures = 0
+        return after
+

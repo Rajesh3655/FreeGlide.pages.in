@@ -52,3 +52,25 @@ class Core(unittest.TestCase):
                 self.assertEqual(load_key(),"dummy")
                 self.assertFalse(path.exists())
 
+
+    def test_takeover_and_stop(self):
+        from glide.control.guard import Guard, TakenOver, Stopped
+        now = [1]
+        g = Guard(threading.Event(), lambda:now[0])
+        g.fresh()
+        g.takeover()
+        with self.assertRaises(TakenOver):
+            g.check()
+        now[0] = 4
+        with self.assertRaises(TakenOver):
+            g.check()
+        g.fresh()
+        g.check()
+        self.assertFalse(g.escape())
+        now[0] += 1.1
+        self.assertFalse(g.escape())
+        now[0] += .95
+        self.assertTrue(g.escape())
+        with self.assertRaises(Stopped):
+            g.fresh()
+

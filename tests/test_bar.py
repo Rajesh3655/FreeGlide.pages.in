@@ -85,3 +85,20 @@ class BarTest(unittest.TestCase):
             self.app.processEvents()
             prefs.reject()
 
+
+    def test_teach(self):
+        from unittest.mock import Mock
+        from glide.control.screen import Monitor
+        w = self.bar
+        t = w.task = Task(w, "Show me where the download button is", False)
+        t.desktop = Mock()
+        t.desktop.xy.return_value = (200,300)
+        self.assertFalse(t.action(dict(action="click", target="Download",x=100,y=100,risk="none")))
+        t.desktop.execute.assert_not_called()
+        for k in ("note","freehand","arrow","highlight","circle","caption","pointer"):
+            w.overlay.draw(200,300,dict(kind=k, text="Here",x2=500,y2=500),Monitor(0,0,600,800))
+        w.overlay.cursor(100,100)
+        QTest.qWait(100)
+        w.clear()
+        self.assertFalse(w.overlay.layers)
+

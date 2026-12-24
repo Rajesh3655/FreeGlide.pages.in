@@ -14,8 +14,9 @@ KEYS = {"ctrl": K.ctrl, "control": K.ctrl, "alt": K.alt, "option": K.alt, "shift
         "pageup": K.page_up, "pagedown": K.page_down, **{f"f{i}": getattr(K, f"f{i}") for i in range(1, 13)}}
 
 
-class Stopped(Exception):
-    pass
+from .guard import Stopped, TakenOver
+from .windows import restore
+from .screen import capture
 
 
 def parse_keys(text):
@@ -31,7 +32,8 @@ def parse_keys(text):
 
 
 class Desktop:
-    def __init__(self, ui, stop):
+    def __init__(self, ui, stop, guard):
+        self.guard = guard
         self.ui, self.stop = ui, stop
         self.mouse, self.kb = mouse.Controller(), keyboard.Controller()
         self.expected = None
@@ -39,32 +41,44 @@ class Desktop:
     def xy(self, a):
         return self.monitor.xy(a["x"], a["y"])
 
+    def check_takeover(self):
+        self.guard.check()
+
     def pause(self, stop, seconds):
+        self.guard.check()
         if stop.wait(seconds):
             raise Stopped
+        self.guard.check()
 
-    def check_takeover(self):
-        if self.expected and math.dist(self.mouse.position, self.expected) > 40:
-            raise Stopped("You moved the mouse, so I stopped.")
+    def glide(self, point):
+        x, y = point
+        self.ui.call(lambda: self.ui.away(x, y))
+        px, py = self.mouse.position
+        duration = {"Deliberate":.85, "Balanced":.44, "Fast":.18}[self.ui.cfg.speed]
+        steps = 1 if self.ui.cfg.reduced else int(duration*50)
+        for i in range(1, steps+1):
+            t = (1-math.cos(math.pi*i/steps))/2
+            dest = (round(px+(x-px)*t), round(py+(y-py)*t))
+            self.guard.check()
+            self.ui.call(lambda: self.ui.overlay.cursor(*dest))
+            self.guard.check()
+            self.guard.expected = dest
+            self.mouse.position = dest
+            self.pause(self.stop, duration/steps)
+        if math.dist(self.mouse.position, point)>3:
+            self.guard.takeover()
+            raise TakenOver
 
     def click(self, a, stop, button=mouse.Button.left, count=1):
-        x, y = self.xy(a)
-        self.ui.call(lambda: self.ui.away(x, y))
-        self.ui.call(lambda: self.ui.point(x, y, 400))  # show where, then click
-        self.pause(stop, 0.6)
-        self.check_takeover()
-        self.ui.call(self.ui.clear)  # a leftover ring must not swallow the click
-        self.mouse.position = (x, y)
-        time.sleep(0.1)
-        self.expected = self.mouse.position
+        self.glide(self.xy(a))
+        self.guard.check()
         self.mouse.click(button, count)
 
     def press(self, keys):
-        if K.esc in keys:
-            self.ignore_esc_until = time.time() + 0.5
         down = []
         try:
             for key in keys:
+                self.guard.check()
                 self.kb.press(key)
                 down.append(key)
         finally:
@@ -98,7 +112,19 @@ class Desktop:
 
     def execute(self, a, stop):
         kind, has_spot = a.get("action"), "x" in a and "y" in a
-        if kind == "click":
+        self.guard.check()
+        if kind == "draw":
+            self.ui.call(lambda: self.ui.overlay.draw(*self.xy(a), a, self.monitor))
+        elif kind == "clear_drawings":
+            self.ui.call(self.ui.clear)
+        elif kind == "drag":
+            self.glide(self.xy(a))
+            self.mouse.press(mouse.Button.left)
+            try:
+                self.glide(self.monitor.xy(a["x2"],a["y2"]))
+            finally:
+                self.mouse.release(mouse.Button.left)
+        elif kind == "click":
             self.click(a, stop)
         elif kind == "double_click":
             self.click(a, stop, count=2)
@@ -110,14 +136,11 @@ class Desktop:
             self.type_text(str(a.get("text", "")), stop)
         elif kind == "key":
             keys = parse_keys(str(a.get("keys", "")))
-            if self.ui.call(self.ui.isActiveWindow):  # otherwise the key would land on our own window
-                if not has_spot:
-                    raise ValueError("give x,y inside the window that should get the key")
-                self.click(a, stop)
+            if self.ui.call(self.ui.isActiveWindow) and not restore(self.ui.target_window):  # otherwise the key would land on our own window
+                raise ValueError("Please focus the destination window and try again.")
             self.press(keys)
         elif kind == "scroll":
-            self.mouse.position = self.xy(a)
-            self.expected = self.mouse.position
+            self.glide(self.xy(a))
             self.mouse.scroll(0, max(-10, min(10, int(a.get("amount", -5)))))
         elif kind == "open_url":
             url = str(a.get("url", ""))

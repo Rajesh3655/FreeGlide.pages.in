@@ -28,11 +28,22 @@ def protect(widget):
     return False
 
 
-def capture(ui):
+def capture(ui, number=None):
+    from .windows import windows
+    items = windows()
+    ui.target_window = items[0][4] if items else None
+    ui.target_name = " ".join(items[0][:2]) if items else ""
+
     masks = ui.call(ui.masks)
     with mss.mss() as grabber:
-        area = grabber.monitors[1]
-        monitor = Monitor(*(area[k] for k in ("left", "top", "width", "height")))
+        areas = grabber.monitors[1:]
+        monitors = [Monitor(*(area[k] for k in ("left", "top", "width", "height"))) for area in areas]
+        if not number:
+            number = next((i+1 for i,m in enumerate(monitors) if items and m.contains(*items[0][2:4])),1)
+        if not 1 <= number <= len(areas):
+            raise ValueError("That monitor isn't connected.")
+        ui.display = (number, len(areas))
+        area, monitor = areas[number-1], monitors[number-1]
         raw = grabber.grab(area)
     image = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
     for x, y, w, h in masks:

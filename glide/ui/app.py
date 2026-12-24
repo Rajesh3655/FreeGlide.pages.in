@@ -12,6 +12,8 @@ from .setup import Setup, Preferences
 from ..control.screen import protect
 from ..engine.task import Task
 from ..safety import describe
+from ..control.guard import Watcher
+from .overlay import Overlay, project, scale
 from .style import button, label, theme, icon, TEAL
 
 TOP = Qt.WindowStaysOnTopHint | Qt.FramelessWindowHint | Qt.Tool
@@ -38,6 +40,14 @@ class Bar(QWidget):
         self.setWindowTitle("Freeglide")
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.cfg = Settings()
+        self.overlay = Overlay(self)
+        self.display = (1,1)
+        self.target_name = ""
+        self.target_window = None
+        self.watcher = None
+        self.editing = False
+        self.rect = (0,0,0,0)
+        QApplication.instance().focusChanged.connect(self.focus_changed)
         self.task = self.pending = self.ring = None
         self.context = self.key = ""
         self.setFixedWidth(min(584, self.screen().availableGeometry().width()-12))
@@ -147,30 +157,39 @@ class Bar(QWidget):
         finally:
             result.cancel()
 
+    def focus_changed(self, old, new):
+        self.editing = new is self.draft
+
+    def inside(self,x,y):
+        l,t,w,h = self.rect
+        return l<=x<l+w and t<=y<t+h
+
+    def toggle(self):
+        self.minimize() if self.isVisible() and not self.isMinimized() else self.reveal()
+
+    def physical(self, w):
+        g = w.screen().geometry()
+        s = scale(w.screen())
+        r = w.frameGeometry()
+        return (round(g.x()+(r.x()-g.x())*s), round(g.y()+(r.y()-g.y())*s),
+                round(r.width()*s),round(r.height()*s))
+
     def masks(self):
-        return [(w.x(), w.y(), w.width(), w.height()) for w in QApplication.topLevelWidgets()
-                if w.isVisible() and not getattr(w, "excluded", False)]
+        self.rect = self.physical(self)
+        return [self.physical(w) for w in QApplication.topLevelWidgets()
+                if w.isVisible() and not getattr(w, "excluded", False) and not getattr(w,"overlay",False)]
 
     def away(self, x, y):
-        if self.frameGeometry().adjusted(-10, -10, 10, 10).contains(x, y):
+        if self.inside(x,y):
             area = self.screen().availableGeometry()
-            self.move(self.x(), area.bottom()-self.height()-10 if y < area.center().y() else area.top()+10)
+            self.move(self.x(), area.bottom()-self.height()-10 if self.y() < area.center().y() else area.top()+10)
+            self.rect = self.physical(self)
 
     def point(self, x, y, ms):
-        self.clear()
-        self.ring = QWidget(None, TOP | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus)
-        self.ring.setAttribute(Qt.WA_TranslucentBackground)
-        frame = QFrame(self.ring)
-        frame.setStyleSheet(f"border:4px solid {TEAL};border-radius:26px;")
-        frame.resize(52, 52)
-        self.ring.setGeometry(x-26, y-26, 52, 52)
-        self.ring.show()
-        QTimer.singleShot(ms, self.ring.close)
+        self.overlay.draw(x, y, ms=ms)
 
     def clear(self):
-        if self.ring:
-            self.ring.close()
-            self.ring = None
+        self.overlay.clear()
 
     def status(self, state, detail=""):
         symbols = {"Ready":"◇", "Thinking":"◌", "Listening":"≋", "Acting":"➜", "Needs your OK":"⚠",
@@ -190,7 +209,22 @@ class Bar(QWidget):
             return
         self.status("Needs your OK")
         self.pending = (task, event)
-        self.question.setText("I need your OK to " + describe(action) + ".")
+        import re
+        target = str(action.get("target") or action.get("app") or action.get("url") or "this item")
+        risk = str(action.get("risk",""))+" "+target
+        if re.search(r"\b(send|post|publish|share|forward)\b", risk,re.I):
+            who = str(action.get("who") or target)
+            preview = action.get("preview") or getattr(task, "last_text", "") or "Check the message in the app."
+            text = f"Send this message to {who}?\n{preview}"
+            yes = "Yes, send (F8)"
+        elif re.search(r"\b(delete|discard|trash|remove)\b",risk,re.I):
+            text, yes = f"Permanently delete {target}?", "Yes, delete (F8)"
+        else:
+            text, yes = "I need your OK to "+describe(action)+".", "Yes (F8)"
+        if "x" in action and "y" in action:
+            self.overlay.draw(*task.desktop.xy(action), ms=3600000, color="#FFB000")
+        self.question.setText(text)
+        self.yes.setText(yes)
         self.question.show()
         self.actions.show()
         self.yes.setEnabled(False)
@@ -205,6 +239,7 @@ class Bar(QWidget):
         self.pending = None
         self.actions.hide()
         self.question.hide()
+        self.overlay.clear(True)
         task.approved = yes
         event.set()
         self.fit()
@@ -226,6 +261,7 @@ class Bar(QWidget):
 
     def quit(self):
         self.halt()
+        self.unwatch()
         self.tray.hide()
         QApplication.quit()
 
@@ -272,10 +308,22 @@ class Bar(QWidget):
 
     def settings(self):
         self.halt()
+        self.unwatch()
         Preferences(self).exec()
         self.apply_settings()
 
+    def unwatch(self):
+        if self.watcher:
+            self.watcher.close()
+            self.watcher = None
+
     def apply_settings(self):
+        if self.cfg.control and not self.watcher:
+            try:
+                self.watcher = Watcher(self)
+            except Exception:
+                self.cfg.control = False
+                self.status("Ready","Global controls unavailable. Guidance only.")
         QApplication.instance().setStyleSheet(theme(self.cfg.dark))
 
     def setup(self, single=None):
@@ -294,6 +342,9 @@ class Bar(QWidget):
                 if not getattr(self.cfg,k):
                     self.status("Ready", f"Enable {k} access in Settings.")
                     return False
+        if request.lower() in ("clear that","clear drawings"):
+            self.clear()
+            return True
         self.task = Task(self, request, voice)
         self.mic.setIcon(icon("wave" if voice else "mic"))
         self.status("Listening" if voice else "Thinking")
