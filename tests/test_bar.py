@@ -13,6 +13,7 @@ class BarTest(unittest.TestCase):
     def setUp(self):
         self.bar = Bar()
         self.bar.key = "test-only"
+        self.bar.cfg.screen = self.bar.cfg.control = self.bar.cfg.microphone = True
         self.bar.reveal()
         self.app.processEvents()
 
@@ -56,3 +57,31 @@ class BarTest(unittest.TestCase):
                     break
             self.assertIn("Practice", w.detail.text())
             desktop.return_value.execute.assert_not_called()
+
+    def test_permissions(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from glide.settings import Settings
+        from glide.ui.setup import Setup, Preferences
+        w = self.bar
+        w.cfg = Settings()
+        with TemporaryDirectory() as tmp, patch("glide.settings.HOME", Path(tmp)), patch("glide.ui.setup.probe") as probe:
+            wiz = Setup(w)
+            wiz.show()
+            self.app.processEvents()
+            wiz.grant()
+            self.assertEqual(wiz.kind, "key")
+            wiz.next()
+            self.assertEqual(wiz.kind, "screen")
+            wiz.next()
+            wiz.next()
+            wiz.next()
+            probe.assert_not_called()
+            wiz.next()
+            self.assertTrue(Settings.read().setup)
+            self.assertFalse(Settings.read().control)
+            prefs = Preferences(w)
+            prefs.show()
+            self.app.processEvents()
+            prefs.reject()
+

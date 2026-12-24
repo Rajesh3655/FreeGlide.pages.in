@@ -32,7 +32,7 @@ def record(task):
     chunks, spoke, quiet = [], False, 0
     if sd is None:
         raise RuntimeError("I can't hear you. Type your request instead.")
-    with sd.RawInputStream(samplerate=16000, channels=1, dtype="int16", blocksize=1600) as mic:
+    with sd.RawInputStream(device=task.cfg.device, samplerate=16000, channels=1, dtype="int16", blocksize=1600) as mic:
         while not task.finish.is_set() and len(chunks) < 300:
             task.check()
             data = bytes(mic.read(1600)[0])

@@ -7,7 +7,8 @@ from PySide6.QtCore import Qt, QTimer, Signal, QEvent, QPoint
 from PySide6.QtGui import QFontDatabase, QFont, QShortcut
 from PySide6.QtWidgets import (QApplication, QWidget, QFrame, QPlainTextEdit, QVBoxLayout,
                                QHBoxLayout, QMenu, QSystemTrayIcon, QInputDialog, QLineEdit)
-from ..settings import ASSETS, load_key, save_key, OS
+from ..settings import ASSETS, load_key, Settings, HOME, OS
+from .setup import Setup, Preferences
 from ..control.screen import protect
 from ..engine.task import Task
 from ..safety import describe
@@ -36,6 +37,7 @@ class Bar(QWidget):
         self.queued.connect(lambda fn: fn(), Qt.QueuedConnection)
         self.setWindowTitle("Freeglide")
         self.setAttribute(Qt.WA_TranslucentBackground)
+        self.cfg = Settings()
         self.task = self.pending = self.ring = None
         self.context = self.key = ""
         self.setFixedWidth(min(584, self.screen().availableGeometry().width()-12))
@@ -88,6 +90,8 @@ class Bar(QWidget):
         self.practice = self.menu.addAction("Practice mode")
         self.practice.setCheckable(True)
         self.practice.toggled.connect(self.halt)
+        self.menu.addAction("Settings", self.settings)
+        self.menu.addAction("Report a problem", self.report)
         self.menu.addAction("Quit", self.quit)
         self.tray = QSystemTrayIcon(icon(), self)
         self.tray.setToolTip("Freeglide")
@@ -259,12 +263,37 @@ class Bar(QWidget):
         else:
             self.start("", True)
 
+    def report(self):
+        HOME.mkdir(parents=True, exist_ok=True)
+        log = HOME / "report.txt"
+        log.write_text(f"Freeglide · {OS} · Python {sys.version.split()[0]}\n{self.state.text()}\n", encoding="utf8")
+        self.reveal()
+        self.status("Ready", f"Saved a local report to {log}")
+
+    def settings(self):
+        self.halt()
+        Preferences(self).exec()
+        self.apply_settings()
+
+    def apply_settings(self):
+        QApplication.instance().setStyleSheet(theme(self.cfg.dark))
+
+    def setup(self, single=None):
+        return Setup(self, single).exec()
+
     def start(self, request, voice):
         if self.task:
             self.status("Acting", "Stop the current task first.")
             return False
-        if not self.key:
+        if not self.key and not self.setup("key"):
+            self.status("Ready", "Add a Gemini key in Settings.")
             return False
+        for k in (["screen","microphone"] if voice else ["screen"]):
+            if not getattr(self.cfg,k):
+                self.setup(k)
+                if not getattr(self.cfg,k):
+                    self.status("Ready", f"Enable {k} access in Settings.")
+                    return False
         self.task = Task(self, request, voice)
         self.mic.setIcon(icon("wave" if voice else "mic"))
         self.status("Listening" if voice else "Thinking")
@@ -287,13 +316,17 @@ def application():
 def main():
     app = application()
     bar = Bar()
-    bar.key = load_key()
-    if not bar.key:
-        key, ok = QInputDialog.getText(None, "Freeglide", "Gemini API key", QLineEdit.Password)
-        if not ok or not key:
+    bar.cfg = Settings.read()
+    app.setStyleSheet(theme(bar.cfg.dark))
+    if not bar.cfg.setup or not bar.cfg.understood:
+        if not bar.setup():
             return 0
-        save_key(key)
-        bar.key = key
+    else:
+        try:
+            bar.key = load_key()
+        except Exception:
+            bar.status("Ready", "Unlock the system keyring to access your key.")
+    bar.apply_settings()
     bar.tray.show()
     bar.reveal()
     return app.exec()

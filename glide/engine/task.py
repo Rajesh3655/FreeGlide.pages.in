@@ -11,7 +11,8 @@ class Task:
     def __init__(self, ui, request, voice):
         self.ui, self.request, self.voice = ui, request, voice
         self.stop, self.finish = threading.Event(), threading.Event()
-        self.practice = ui.practice.isChecked()
+        self.cfg = ui.cfg
+        self.practice = ui.practice.isChecked() or not self.cfg.control
         self.key = ui.key
         self.context = ui.context
         self.history = []
@@ -86,7 +87,8 @@ class Task:
             self.check()
             self.update("Thinking")
             self.desktop.monitor, jpeg = capture(self.ui)
-            prompt = f"Earlier request for context only: {self.context}\n"
+            prompt = f"User preferences: {self.cfg.instructions}\\n"
+            prompt += f"Earlier request for context only: {self.context}\n"
             prompt += f"Request: {self.request}" if self.request else "The request is in the attached audio."
             prompt += "\nActions taken so far:\n" + ("\n".join(self.history[-12:]) or "none")
             clip = audio if step == 0 else None

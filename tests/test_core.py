@@ -35,3 +35,20 @@ class Core(unittest.TestCase):
         self.assertEqual(b.xy(0, 0), (-2560, -200))
         self.assertEqual(b.xy(1000, 1000), (-1, 1239))
         self.assertEqual(b.xy(-10, 1005), (-2560, 1239))
+
+    def test_key_migration(self):
+        import tempfile
+        from pathlib import Path
+        from glide.settings import load_key
+        with tempfile.TemporaryDirectory() as folder, patch("keyring.set_password"), patch("keyring.get_password") as get:
+            path = Path(folder)/"test"
+            path.write_text("dummy")
+            with patch("glide.settings.KEY_FILE", path):
+                get.return_value = "other"
+                with self.assertRaises(RuntimeError):
+                    load_key()
+                self.assertTrue(path.exists())
+                get.return_value = "dummy"
+                self.assertEqual(load_key(),"dummy")
+                self.assertFalse(path.exists())
+
