@@ -69,7 +69,6 @@ class Connections(QWidget):
         self.model.setVisible(self.name=="gemini")
         self.setup.allow.setText("Load models" if self.name!="gemini" else "Test && save")
         self.setup.notice.clear()
-        self.setup.adjustSize()
 
     def select(self):
         self.filter = ""
@@ -118,7 +117,7 @@ class Connections(QWidget):
                     self.remove.show()
         except Exception:
             self.setup.notice.setText("Check your system keyring before connecting.")
-        self.setup.adjustSize()
+        self.setup.fit()
 
     def open_provider(self, index):
         name = self.provider.itemData(index)
@@ -171,6 +170,7 @@ class Connections(QWidget):
         self.setup.allow.setEnabled(False)
         self.setup.skip.setText("Cancel")
         self.setup.notice.setText("Complete sign-in in your browser…" if browser else "Checking connection…")
+        self.setup.fit()
 
         def worker():
             key = value
@@ -207,7 +207,9 @@ class Connections(QWidget):
             self.select()
             return self.setup.notice.setText("Cancelled.")
         if error:
-            return self.setup.notice.setText(error)
+            self.setup.notice.setText(error)
+            self.setup.fit()
+            return
         if remove:
             return self.cleared(models)
         self.tested = (name,key,address)
@@ -234,7 +236,7 @@ class Connections(QWidget):
             text = "No matching vision model on OpenRouter. Choose another model or use a direct key."
             self.model.setCurrentIndex(-1)
         self.setup.notice.setText(text)
-        self.setup.adjustSize()
+        self.setup.fit()
 
     def commit(self):
         name,key,address = self.tested

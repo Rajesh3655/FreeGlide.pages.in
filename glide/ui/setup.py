@@ -18,26 +18,29 @@ COPY = {
     "key": ("Choose your AI", "Your provider receives the screen images for each task. Credentials are protected by your system keyring."),
     "screen": ("See your screen", "Freeglide needs an image to locate things. Without this permission, screen tasks are off."),
     "control": ("Control mouse and keyboard", "Allow desktop actions and global shortcuts. Skip to use guidance only."),
-    "microphone": ("Use your microphone", "Optional. Allow to speak with Freeglide or keep typing instead."),
+    "microphone": ("Use your microphone", "Freeglide listens while voice mode is active. If it cannot hear you, choose an input in Settings → Voice."),
     "shortcut": ("Choose your shortcut", "Open Freeglide or end the session from any app. This requires control permission.")
 }
 
 
 class Setup(QDialog):
     def __init__(self, bar, single=None):
-        super().__init__(None, Qt.WindowStaysOnTopHint | Qt.Dialog)
+        super().__init__(bar, Qt.WindowStaysOnTopHint | Qt.Dialog)
         self.setWindowTitle("Freeglide · Setup")
         self.bar, self.cfg = bar, bar.cfg
         self.pages = [single] if single else PAGES[int(self.cfg.understood):]
         self.single, self.busy, self.watching = single, False, False
-        self.setFixedWidth(460)
+        self.setFixedWidth(500)
+        self.layout_timer = QTimer(self)
+        self.layout_timer.setSingleShot(True)
+        self.layout_timer.timeout.connect(self.adjustSize)
         box = QVBoxLayout(self)
         box.setContentsMargins(28, 24, 28, 24)
         box.setSpacing(14)
         self.brand = label("", "brand")
         self.title = label("", "heading")
         self.why = label("")
-        self.why.setMinimumWidth(395)
+        self.why.setMinimumWidth(435)
         self.field = QLineEdit()
         self.connections = Connections(self)
         self.system = button("Open Windows Settings" if OS=="Windows" else "Open System Settings", lambda: privacy(self.kind))
@@ -75,7 +78,10 @@ class Setup(QDialog):
         if k=="key":
             self.connections.select()
         self.allow.setFocus()
-        QTimer.singleShot(0, self.adjustSize)
+        self.fit()
+
+    def fit(self):
+        self.layout_timer.start(0)
 
     def next(self, granted=False):
         if self.busy:

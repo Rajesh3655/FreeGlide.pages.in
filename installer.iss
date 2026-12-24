@@ -1,7 +1,7 @@
 [Setup]
 AppId=FreeglideDesktop
 AppName=Freeglide
-AppVersion=1.1.4
+AppVersion=1.1.5
 DefaultDirName={localappdata}\Programs\Freeglide
 DefaultGroupName=Freeglide
 PrivilegesRequired=lowest
@@ -17,7 +17,7 @@ WizardStyle=modern
 SetupIconFile=glide\assets\Freeglide.ico
 UninstallDisplayIcon={app}\Freeglide.exe
 OutputDir=dist
-OutputBaseFilename=Freeglide-Setup-1.1.4
+OutputBaseFilename=Freeglide-Setup-1.1.5
 Compression=lzma2/max
 SolidCompression=yes
 

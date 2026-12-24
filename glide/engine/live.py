@@ -284,7 +284,8 @@ class Live:
             await session.send_realtime_input(text=f"Display {n} of {count}. "+(
                 "User approved resuming. Check current state first." if resume else
                 f"Earlier request (context only): {t.context}\nCurrent request: {t.request}"))
-        t.update("Listening" if t.voice else "Thinking")
+        t.update("Listening" if t.voice else "Thinking",
+                 "Speak naturally; Freeglide will recognize your voice." if t.voice else "")
         loops = [asyncio.create_task(fn()) for fn in (self.send,self.receive,self.act)]
         try:
             done, _ = await asyncio.wait(loops,return_when=asyncio.FIRST_COMPLETED)

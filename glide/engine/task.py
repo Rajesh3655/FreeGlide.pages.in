@@ -165,7 +165,7 @@ class Task:
         audio = None
         if self.voice:
             self.listening = True
-            self.update("Listening", "Speak, then pause")
+            self.update("Listening", "Speak naturally; pause to send your request.")
             try:
                 audio = record(self)
             except (Stopped,ValueError):

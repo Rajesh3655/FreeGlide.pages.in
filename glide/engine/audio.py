@@ -34,6 +34,9 @@ def speak(text, cfg, stop):
 
 def record(task):
     chunks, spoke, quiet = [], False, 0
+    ambient = []
+    ceiling = max(80, LOUDNESS)
+    threshold = ceiling
     if sd is None:
         raise RuntimeError("I can't hear you. Type your request instead.")
     with sd.RawInputStream(device=task.cfg.device, samplerate=16000, channels=1, dtype="int16", blocksize=1600) as mic:
@@ -46,13 +49,18 @@ def record(task):
             samples = array.array("h", data)
             level = math.sqrt(sum(s*s for s in samples) / max(1, len(samples)))
             task.volume = min(100,round(level/35))
-            loud = level > LOUDNESS
+            if len(ambient) < 5:
+                ambient.append(level)
+                if len(ambient) == 5:
+                    floor = sorted(ambient)[1]
+                    threshold = max(80, min(ceiling, round(floor*1.8)))
+            loud = level > threshold
             spoke = spoke or loud
             quiet = 0 if loud else quiet+1
             if quiet >= (8 if spoke else 80):
                 break
     if not spoke:
-        raise ValueError("I didn't hear anything.")
+        raise ValueError("No speech detected. Try again or check the microphone in Settings → Voice.")
     out = io.BytesIO()
     with wave.open(out, "wb") as w:
         w.setnchannels(1)

@@ -358,6 +358,8 @@ class Bar(QWidget):
         self.halt()
         self.unwatch()
         dialog = Setup(self, "key")
+        dialog.setWindowModality(Qt.NonModal)
+        dialog.setAttribute(Qt.WA_DeleteOnClose, True)
         self.connection_dialog = dialog
         dialog.finished.connect(lambda _result, current=dialog: self.connection_finished(current))
         dialog.adjustSize()
@@ -368,11 +370,14 @@ class Bar(QWidget):
             y = max(area.top()+8, self.y()-dialog.height()-10)
         dialog.move(x, y)
         dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
 
     def connection_finished(self, dialog):
         if self.connection_dialog is dialog:
             self.connection_dialog = None
         self.apply_settings()
+        dialog.deleteLater()
 
     def history(self):
         self.halt()
@@ -661,6 +666,11 @@ class Bar(QWidget):
                 if not getattr(self.cfg,k):
                     self.status("Ready", f"Enable {k} access in Settings.")
                     return False
+        if voice:
+            from ..control.access import probe
+            if not probe("microphone",self.cfg.device):
+                self.status("Paused", "Can't access the selected microphone. Choose a working input in Settings → Voice.")
+                return False
         self.task = Task(self, request, voice)
         self.voice_icon()
         self.status("Listening" if voice else "Thinking")
