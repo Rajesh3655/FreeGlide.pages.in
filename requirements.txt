@@ -3,3 +3,5 @@ mss>=9
 pillow
 sounddevice
 requests
+PySide6-Essentials>=6.8,<7
+keyring>=25
