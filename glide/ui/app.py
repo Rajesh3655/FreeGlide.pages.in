@@ -90,6 +90,7 @@ class Bar(QWidget):
         self.target_name = ""
         self.target_window = None
         self.watcher = None
+        self.connection_dialog = None
         self.editing = False
         self.rect = (0,0,0,0)
         QApplication.instance().focusChanged.connect(self.focus_changed)
@@ -341,12 +342,36 @@ class Bar(QWidget):
         self.switch_ai.setText("AI provider · "+NAMES[self.cfg.provider])
         self.lite.setVisible(self.cfg.provider=="gemini")
         self.usage_link.setVisible(self.cfg.provider=="chatgpt")
-        self.status("Ready")
+        ready = bool(self.key and self.cfg.models.get(self.cfg.provider))
+        self.go.setEnabled(ready)
+        self.mic.setEnabled(ready)
+        self.draft.setPlaceholderText("Talk or type" if ready else "Connect an AI and choose a model")
+        self.go.setToolTip("Submit request" if ready else "Choose an AI model first")
+        self.mic.setToolTip("Start voice" if ready else "Choose an AI model first")
+        self.status("Ready", "" if ready else "Connect an AI provider and select a model to begin.")
 
     def connections(self):
+        if self.connection_dialog and self.connection_dialog.isVisible():
+            self.connection_dialog.raise_()
+            self.connection_dialog.activateWindow()
+            return
         self.halt()
         self.unwatch()
-        self.setup("key")
+        dialog = Setup(self, "key")
+        self.connection_dialog = dialog
+        dialog.finished.connect(lambda _result, current=dialog: self.connection_finished(current))
+        dialog.adjustSize()
+        area = self.screen().availableGeometry()
+        x = max(area.left()+8, min(self.x(), area.right()-dialog.width()+1))
+        y = self.y()+self.height()+10
+        if y+dialog.height() > area.bottom():
+            y = max(area.top()+8, self.y()-dialog.height()-10)
+        dialog.move(x, y)
+        dialog.show()
+
+    def connection_finished(self, dialog):
+        if self.connection_dialog is dialog:
+            self.connection_dialog = None
         self.apply_settings()
 
     def history(self):
@@ -425,7 +450,7 @@ class Bar(QWidget):
         def retry(yes):
             if yes:
                 if kind=="key":
-                    return self.setup("key")
+                    return self.connections()
                 if kind=="mic":
                     return privacy("microphone") or self.settings()
                 if kind!="offline":
@@ -626,8 +651,9 @@ class Bar(QWidget):
         if self.budget.percent(self.cfg) >= 100:
             self.notice(100)
             return False
-        if not self.key and (not self.setup("key") or not self.key):
-            self.status("Ready", "Connect an AI provider in Settings.")
+        if not self.key or not self.cfg.models.get(self.cfg.provider):
+            self.connections()
+            self.status("Ready", "Connect an AI provider and select a model to begin.")
             return False
         for k in (["screen","microphone"] if voice else ["screen"]):
             if not getattr(self.cfg,k):

@@ -51,6 +51,7 @@ class Connections(QWidget):
         links.addWidget(self.link)
         links.addWidget(self.remove)
         self.provider.currentIndexChanged.connect(self.select)
+        self.provider.activated.connect(self.open_provider)
         self.key.textChanged.connect(self.reset_test)
         self.address.textChanged.connect(self.edit_address)
         self.filter = ""
@@ -119,6 +120,13 @@ class Connections(QWidget):
             self.setup.notice.setText("Check your system keyring before connecting.")
         self.setup.adjustSize()
 
+    def open_provider(self, index):
+        name = self.provider.itemData(index)
+        if name in ("chatgpt", "router"):
+            self.start(True)
+        elif name in LINKS:
+            QDesktopServices.openUrl(QUrl(LINKS[name]))
+
     def via_router(self):
         preferred = self.name
         self.provider.setCurrentIndex(self.provider.findData("router"))
@@ -143,6 +151,7 @@ class Connections(QWidget):
         if self.cfg.provider==self.name:
             self.setup.bar.key = ""
             self.setup.bar.context = ""
+            self.setup.bar.provider_changed()
         self.select()
         self.setup.notice.setText("Disconnected locally." if revoked else
                                   "Signed out locally. Revoke access in ChatGPT settings too.")
