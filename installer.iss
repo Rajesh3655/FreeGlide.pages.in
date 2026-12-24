@@ -1,7 +1,7 @@
 [Setup]
 AppId=FreeglideDesktop
 AppName=Freeglide
-AppVersion=1.0.0
+AppVersion=1.1.0
 DefaultDirName={localappdata}\Programs\Freeglide
 DefaultGroupName=Freeglide
 PrivilegesRequired=lowest
@@ -17,12 +17,12 @@ WizardStyle=modern
 SetupIconFile=glide\assets\Freeglide.ico
 UninstallDisplayIcon={app}\Freeglide.exe
 OutputDir=dist
-OutputBaseFilename=Freeglide-Setup
-Compression=lzma2/fast
+OutputBaseFilename=Freeglide-Setup-1.1.0
+Compression=lzma2/max
 SolidCompression=yes
 
 [Files]
-Source: "dist\Freeglide\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "dist\latest\Freeglide\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "README.md"; DestDir: "{app}"
 Source: "CHECKLIST.md"; DestDir: "{app}"
 

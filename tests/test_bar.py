@@ -48,7 +48,8 @@ class BarTest(unittest.TestCase):
                     if not w.task:
                         break
                 self.assertEqual(w.detail.text(), "Finished")
-            speak.assert_called_once_with("Finished")
+            speak.assert_called_once()
+            self.assertEqual(speak.call_args.args[0],"Finished")
             w.practice.setChecked(True)
             model.return_value = {"action":"open_app", "app":"Notepad"}
             w.start("open notepad", False)
@@ -72,6 +73,9 @@ class BarTest(unittest.TestCase):
             self.app.processEvents()
             wiz.grant()
             self.assertEqual(wiz.kind, "key")
+            self.assertTrue(wiz.connections.isVisible())
+            self.assertEqual(wiz.connections.provider.currentData(), "gemini")
+            self.assertTrue(wiz.connections.key.isVisible())
             wiz.next()
             self.assertEqual(wiz.kind, "screen")
             wiz.next()
@@ -85,6 +89,29 @@ class BarTest(unittest.TestCase):
             prefs.show()
             self.app.processEvents()
             prefs.reject()
+
+    def test_ai_model_and_voice_settings(self):
+        from glide.settings import Settings
+        from glide.ui.setup import Preferences
+        w = self.bar
+        w.cfg = Settings()
+        prefs = Preferences(w)
+        self.assertEqual(prefs.tabs.tabText(0).replace("&&", "&"), "AI & Models")
+        self.assertEqual(prefs.provider.currentData(), "gemini")
+        self.assertGreaterEqual(prefs.model.count(), 2)
+        self.assertTrue(prefs.model.isEnabled())
+        self.assertEqual(prefs.tabs.tabText(3), "Voice")
+        prefs.provider.setCurrentIndex(prefs.provider.findData("chatgpt"))
+        self.assertFalse(prefs.model.isEnabled())
+        prefs.reject()
+
+    def test_voice_waveform_receives_live_levels(self):
+        self.bar.draft.amplitude(64)
+        self.assertEqual(self.bar.draft.levels[-1], 64)
+        self.bar.draft.amplitude(18)
+        self.assertEqual(list(self.bar.draft.levels)[-2:], [64, 18])
+        self.bar.draft.amplitude(None)
+        self.assertFalse(self.bar.draft.levels)
 
 
     def test_teach(self):

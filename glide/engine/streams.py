@@ -20,6 +20,7 @@ class Streams:
         if not self.task.voice or self.task.muted or self.task.stop.is_set():
             return
         if not self.task.cfg.headphones and time.monotonic() < self.playing:
+            self.volume = 0
             return
         data = bytes(data)
         self.volume = min(100, max(map(abs,array.array("h",data)),default=0)//120)
@@ -59,6 +60,7 @@ class Streams:
                 self.pcm.extend(data)
 
     def listen(self, active):
+        self.task.listening = active
         if active:
             if not self.mic:
                 self.mic = sd.RawInputStream(device=self.task.cfg.device,samplerate=16000,channels=1,
@@ -85,4 +87,5 @@ class Streams:
                 except Exception:
                     pass
         self.mic = self.speaker = None
+        self.task.listening = False
         self.flush()

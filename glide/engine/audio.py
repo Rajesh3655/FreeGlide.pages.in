@@ -11,7 +11,7 @@ try:
 except Exception:  # no microphone library: typing still works
     sd = None
 
-def speak(text):
+def speak(text, cfg, stop):
     """Read a reply aloud with the voice built into the computer."""
     try:
         if OS == "Darwin":
@@ -19,10 +19,14 @@ def speak(text):
             p.stdin.write(text.encode())
             p.stdin.close()
         elif OS == "Windows":
-            script = ("Add-Type -AssemblyName System.Speech; "
-                      "(New-Object System.Speech.Synthesis.SpeechSynthesizer).Speak($env:FG_TEXT)")
-            subprocess.Popen(["powershell", "-NoProfile", "-Command", script],
-                             env={**os.environ, "FG_TEXT": text}, creationflags=subprocess.CREATE_NO_WINDOW)
+            from .speech import Narrator
+            voice = Narrator(cfg)
+            try:
+                voice.feed(text,True)
+                while voice.playing() and not stop.wait(.04):
+                    pass
+            finally:
+                voice.close()
         elif shutil.which("spd-say"):
             subprocess.Popen(["spd-say", "--", text])
     except Exception:
@@ -40,10 +44,12 @@ def record(task):
             if len(chunks)%10==0:
                 task.meter(seconds=1, pause=mic.stop, resume=mic.start)
             samples = array.array("h", data)
-            loud = math.sqrt(sum(s*s for s in samples) / max(1, len(samples))) > LOUDNESS
+            level = math.sqrt(sum(s*s for s in samples) / max(1, len(samples)))
+            task.volume = min(100,round(level/35))
+            loud = level > LOUDNESS
             spoke = spoke or loud
             quiet = 0 if loud else quiet+1
-            if quiet >= (15 if spoke else 80):
+            if quiet >= (8 if spoke else 80):
                 break
     if not spoke:
         raise ValueError("I didn't hear anything.")
@@ -54,4 +60,37 @@ def record(task):
         w.setframerate(16000)
         w.writeframes(b"".join(chunks))
     return out.getvalue()
+
+
+def transcribe_local(wav, stop):
+    """Use the Windows desktop speech recognizer with an in-memory WAV on stdin."""
+    if OS != "Windows":
+        raise ValueError("Use typing with this provider, or select Gemini for voice on this system.")
+    command = r"""
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Speech
+$language = [System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers() | Select-Object -First 1
+$engine = New-Object System.Speech.Recognition.SpeechRecognitionEngine($language)
+$stream = New-Object System.IO.MemoryStream
+[Console]::OpenStandardInput().CopyTo($stream)
+$stream.Position = 0
+$engine.SetInputToWaveStream($stream)
+$engine.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+while ($null -ne ($result = $engine.Recognize())) {
+    if ($result.Confidence -lt 0.4) {exit 2}
+    [Console]::WriteLine($result.Text)
+}
+$engine.Dispose()
+"""
+    if stop.is_set():
+        return ""
+    try:
+        result = subprocess.run(["powershell.exe","-NoProfile","-NonInteractive","-Command",command],
+                                input=wav,capture_output=True,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
+    except (OSError,subprocess.SubprocessError):
+        raise ValueError("Windows dictation is unavailable. Try typing instead.") from None
+    if result.returncode:
+        raise ValueError("Couldn't recognize speech. Check your Windows speech language or type instead.")
+    return result.stdout.decode("utf-8-sig").strip()
 

@@ -7,12 +7,15 @@ from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLineEdit,
 from .style import label, button, theme
 from ..control.access import probe, privacy, shortcut_error
 from ..control.screen import protect
-from ..settings import load_key, save_key, test_key, forget_key, OS, HOME
+from ..settings import OS, HOME
+from .providers import Connections
+from ..engine.providers import NAMES, DEFAULTS, GEMINI_MODELS, credential
+from ..engine.speech import system_voices
 
 PAGES = ["understood", "key", "screen", "control", "microphone", "shortcut"]
 COPY = {
-    "understood": ("Before you start", "While a session is on, pictures of your screen and your voice go to Google. On the free tier Google may use them to improve its products. Close banking and private windows."),
-    "key": ("Connect to Gemini", "Test your key with Google. Freeglide stores it in your system keyring."),
+    "understood": ("Before you start", "Your selected AI receives requests and screen images. Gemini also receives voice audio. On the free tier Google may use them to improve its products. Close banking and private windows."),
+    "key": ("Choose your AI", "Your provider receives the screen images for each task. Credentials are protected by your system keyring."),
     "screen": ("See your screen", "Freeglide needs an image to locate things. Without this permission, screen tasks are off."),
     "control": ("Control mouse and keyboard", "Allow desktop actions and global shortcuts. Skip to use guidance only."),
     "microphone": ("Use your microphone", "Optional. Allow to speak with Freeglide or keep typing instead."),
@@ -36,11 +39,11 @@ class Setup(QDialog):
         self.why = label("")
         self.why.setMinimumWidth(395)
         self.field = QLineEdit()
-        self.link = button("Get a Gemini key ↗", lambda: QDesktopServices.openUrl(QUrl("https://aistudio.google.com/apikey")))
+        self.connections = Connections(self)
         self.system = button("Open Windows Settings" if OS=="Windows" else "Open System Settings", lambda: privacy(self.kind))
         self.input = button("Open Input Monitoring", lambda: privacy("input"))
         self.notice = label("")
-        for w in (self.brand, self.title, self.why, self.field, self.link, self.system, self.input, self.notice):
+        for w in (self.brand, self.title, self.why, self.field, self.connections, self.system, self.input, self.notice):
             box.addWidget(w)
         row = QHBoxLayout()
         self.skip = button("Not now", self.next)
@@ -60,26 +63,25 @@ class Setup(QDialog):
         self.title.setText(title)
         self.why.setText(why)
         self.notice.setText("Allowed" if getattr(self.cfg, k, False) is True else "")
-        self.field.setVisible(k in ("key", "shortcut"))
+        self.field.setVisible(k=="shortcut")
         self.field.setAccessibleName(title)
         self.field.setEchoMode(QLineEdit.Password if k=="key" else QLineEdit.Normal)
         self.field.setText(self.cfg.shortcut if k=="shortcut" else "")
-        self.link.setVisible(k=="key")
+        self.connections.setVisible(k=="key")
         self.system.setVisible(OS=="Darwin" and k in ("screen", "control", "microphone"))
         self.input.setVisible(OS=="Darwin" and k=="control")
         self.skip.setText({"understood":"Quit", "microphone":"I'll type instead"}.get(k,"Not now"))
         self.allow.setText({"understood":"I understand", "key":"Test & save", "shortcut":"Finish"}.get(k,"Allow"))
         if k=="key":
-            try:
-                self.field.setText(self.bar.key or load_key())
-                if self.field.text():
-                    self.notice.setText("Saved key found. Test it to continue.")
-            except Exception:
-                self.notice.setText("Couldn't open the system keyring. Unlock it and retry.")
+            self.connections.select()
         self.allow.setFocus()
         QTimer.singleShot(0, self.adjustSize)
 
     def next(self, granted=False):
+        if self.busy:
+            self.connections.cancel.set()
+            self.notice.setText("Cancelling…")
+            return
         self.timer.stop()
         self.watching = False
         if self.kind=="understood" and not granted:
@@ -98,18 +100,7 @@ class Setup(QDialog):
     def grant(self):
         k = self.kind
         if k=="key":
-            val = self.field.text().strip()
-            self.busy = True
-            self.allow.setEnabled(False)
-            self.skip.setEnabled(False)
-            self.field.setEnabled(False)
-            self.notice.setText("Checking key with Google…")
-
-            def verify():
-                error = test_key(val)
-                self.bar.post(lambda: self.checked(val, error))
-            threading.Thread(target=verify, daemon=True).start()
-            return
+            return self.connections.start()
         if k=="shortcut":
             val = self.field.text().strip()
             err = shortcut_error(val)
@@ -131,23 +122,10 @@ class Setup(QDialog):
         if OS=="Darwin" and self.kind!="microphone":
             self.timer.start(1500)
 
-    def checked(self, value, error):
-        self.busy = False
-        self.allow.setEnabled(True)
-        self.skip.setEnabled(True)
-        self.field.setEnabled(True)
-        if error:
-            return self.notice.setText(error)
-        try:
-            save_key(value)
-        except Exception:
-            return self.notice.setText("Couldn't save securely. Unlock the system keyring.")
-        self.bar.key = value
-        self.field.clear()
-        self.next(True)
-
     def reject(self):
-        if not self.busy:
+        if self.busy:
+            self.connections.cancel.set()
+        else:
             self.timer.stop()
             super().reject()
 
@@ -168,7 +146,7 @@ class Preferences(QDialog):
         super().__init__(None, Qt.Dialog | Qt.WindowStaysOnTopHint)
         self.setWindowTitle("Freeglide · Settings")
         self.bar, self.cfg = bar, bar.cfg
-        self.resize(654, 546)
+        self.resize(724, 582)
         self.excluded = protect(self)
         self.fields = {}
         box = QVBoxLayout(self)
@@ -176,21 +154,46 @@ class Preferences(QDialog):
         box.addWidget(label("Freeglide   /   Settings", "brand"))
         tabs = self.tabs = QTabWidget()
         box.addWidget(tabs)
+        self.page("AI && Models")
+        self.provider = QComboBox()
+        self.model = QComboBox()
+        self.provider.setAccessibleName("AI provider")
+        self.model.setAccessibleName("AI model")
+        self.model.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        for code,name in NAMES.items():
+            self.provider.addItem(name,code)
+        self.provider.setCurrentIndex(self.provider.findData(self.cfg.provider))
+        self.form.addRow("AI provider",self.provider)
+        self.form.addRow("Model",self.model)
+        self.connection_info = label("")
+        self.form.addRow(self.connection_info)
+        self.form.addRow(button("Connect, refresh models or disconnect",self.providers))
+        self.provider.currentIndexChanged.connect(self.refresh_models)
+        self.refresh_models()
+        self.choice("Thinking · Gemini Live", "thinking", ["Fastest","Careful"])
+        self.entry("Instructions", "instructions", True)
         self.page("General")
         self.entry("Open shortcut", "shortcut")
         self.choice("Action speed", "speed", ["Deliberate","Balanced","Fast"])
-        self.choice("Thinking · next session", "thinking", ["Fastest","Careful"])
         self.choice("Keep typing focus", "focus", ["Automatic","Off"])
         self.check("Dark theme", "dark")
         self.check("Reduce motion", "reduced")
-        self.entry("Instructions", "instructions", True)
         self.page("Permissions")
         for kind in ("screen","control","microphone"):
             self.permission(kind)
-        self.form.addRow(button("Change Gemini key", lambda: self.bar.setup("key")))
         self.form.addRow(label("Allow screen access for guidance. Desktop actions and global hotkeys also need control permission."))
-        self.page("Voice && notes")
-        self.choice("Gemini voice", "voice", ["Kore","Puck","Aoede","Charon","Fenrir","Leda","Zephyr"])
+        self.page("Voice")
+        if OS=="Windows":
+            self.choice("Reply engine", "voice_engine", ["Automatic","Windows local"])
+        self.choice("Google Live voice", "voice", ["Kore","Puck","Aoede","Charon","Fenrir","Leda","Zephyr"])
+        if OS=="Windows":
+            self.choice("Windows voice","local_voice",["System default"]+system_voices())
+            rate = QSpinBox()
+            rate.setRange(-3,7)
+            rate.setValue(self.cfg.voice_rate)
+            self.fields["voice_rate"] = rate.value
+            self.form.addRow("Windows speed · 0 is normal",rate)
+            self.form.addRow(label("Automatic uses Google audio in Gemini Live and Windows speech for other models. Select Windows local for faster spoken transcripts in Live too."))
         self.device = QComboBox()
         self.device.addItem("System default", None)
         from ..engine.audio import sd
@@ -204,14 +207,15 @@ class Preferences(QDialog):
         self.form.addRow("Microphone", self.device)
         self.check("Headphones · allow interruption during playback", "headphones")
         self.form.addRow(label("With speakers, the microphone pauses while Freeglide speaks."))
+        self.page("Notes")
         for k in ("ink", "paper"):
             b = button(getattr(self.cfg,k), lambda: None)
             b.clicked.connect(lambda _, btn=b: self.color(btn))
             self.form.addRow("Note text" if k=="ink" else "Note background", b)
             self.fields[k] = b.text
         self.page("Privacy")
-        self.form.addRow(label("During sessions Google receives screen images, requests, instructions, saved preferences and enabled voice input. Freeglide saves no audio or screenshots. Text history stays on this computer."))
-        self.form.addRow(button("Remove API key", lambda: self.erase("Remove API key")))
+        self.form.addRow(label("Your selected service receives requests, screen images and saved preferences. Gemini also receives voice. Other providers use Windows dictation. Freeglide saves no audio or screenshots. Text history stays on this computer."))
+        self.form.addRow(button("Manage connections or remove keys", self.providers))
         self.form.addRow(button("Delete history", lambda: self.erase("Delete history")))
         self.form.addRow(label("Remembered preferences"))
         self.mem = QListWidget()
@@ -223,8 +227,34 @@ class Preferences(QDialog):
         box.addWidget(self.message)
         box.addWidget(button("Save settings", self.save, "primary"))
 
+    def providers(self):
+        dialog = Setup(self.bar,"key")
+        dialog.connections.provider.setCurrentIndex(self.provider.currentIndex())
+        if dialog.exec():
+            self.provider.setCurrentIndex(self.provider.findData(self.cfg.provider))
+        self.refresh_models()
+
+    def refresh_models(self):
+        name = self.provider.currentData()
+        models = GEMINI_MODELS if name=="gemini" else self.cfg.catalogs.get(name,{})
+        self.model.clear()
+        for code,title in models.items():
+            self.model.addItem(title,code)
+        selected = self.cfg.models.get(name,DEFAULTS.get(name,""))
+        if name=="gemini":
+            selected = DEFAULTS[name] if self.bar.lite.isChecked() else "gemini-live-1"
+        if not models:
+            self.model.addItem(selected or "Connect to list your available models",selected)
+        self.model.setCurrentIndex(max(0,self.model.findData(selected)))
+        self.model.setEnabled(bool(models))
+        connected = self.cfg.provider==name and self.bar.key
+        message = "Active connection · "+NAMES[name] if connected else "Connect to verify access and load models for this provider."
+        self.connection_info.setText(message+"  Only Gemini Live continuously streams voice. Other models work one screenshot at a time.")
+
     def extra(self):
         self.page("Usage")
+        if self.cfg.provider=="chatgpt":
+            self.form.addRow(button("Manage ChatGPT usage ↗",lambda:QDesktopServices.openUrl(QUrl("https://chatgpt.com/settings/usage"))))
         budget = self.bar.budget
         pct = budget.percent(self.cfg)
         self.form.addRow(label(f"Today  ·  {pct}% used","heading"))
@@ -235,7 +265,7 @@ class Preferences(QDialog):
             w.setValue(getattr(self.cfg,k))
             self.form.addRow(title,w)
             self.fields[k] = w.value
-        self.form.addRow(label("The first limit reached ends work. Live turns and Lite requests count toward this local meter. Google may impose separate limits."))
+        self.form.addRow(label("The first limit reached ends work. Live turns and Lite requests count toward this local meter. Providers may impose separate limits."))
         self.form.addRow(label("Test a notice without spending any budget"))
         self.demo = QComboBox()
         self.demo.addItems([f"{v}%" for v in range(10,101,10)])
@@ -307,18 +337,28 @@ class Preferences(QDialog):
         elif what.startswith("Delete"):
             (HOME/"history.json").unlink(missing_ok=True)
             self.bar.context = ""
-        else:
-            try:
-                forget_key()
-                self.bar.key = ""
-            except Exception:
-                return self.message.setText("Unlock the keyring and retry.")
         self.message.setText("Done.")
 
     def save(self):
         err = shortcut_error(self.fields["shortcut"]())
         if err:
             return self.message.setText(err)
+        name, model = self.provider.currentData(), self.model.currentData()
+        if name!=self.cfg.provider:
+            self.tabs.setCurrentIndex(0)
+            from dataclasses import replace
+            try:
+                key = credential(replace(self.cfg,provider=name)) if name in self.cfg.models else ""
+            except Exception:
+                key = ""
+            if not key or not model:
+                return self.message.setText("Connect this provider first to choose a verified model.")
+            self.bar.key = key
+            self.bar.context = ""
+            self.cfg.provider = name
+        if model:
+            self.cfg.models[name] = model
+        self.bar.lite.setChecked(name=="gemini" and model==DEFAULTS["gemini"])
         for k, read in self.fields.items():
             setattr(self.cfg, k, read())
         self.cfg.device = self.device.currentData()

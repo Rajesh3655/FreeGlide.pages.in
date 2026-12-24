@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="bg" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#f3f5ed"/><stop offset="1" stop-color="#dcecdf"/></linearGradient>
+    <linearGradient id="hill" x1="0" x2="1"><stop stop-color="#1c6256"/><stop offset="1" stop-color="#8fbda0"/></linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="18" stdDeviation="20" flood-color="#183e33" flood-opacity=".19"/></filter>
+  </defs>
+  <rect width="1200" height="630" rx="0" fill="url(#bg)"/>
+  <circle cx="991" cy="165" r="235" fill="#d1e5cf"/>
+  <path d="M702 562 925 247l66 90 58-69 151 294Z" fill="url(#hill)" opacity=".84"/>
+  <path d="m875 316 50-69 58 78-39-22-17 18-22-20-20 15Z" fill="#f2f4e9" opacity=".91"/>
+  <path d="M717 562c81-96 146-105 217-30s155-27 283 30Z" fill="#acd2b3" opacity=".8"/>
+  <g transform="translate(78 65)">
+    <rect width="39" height="39" rx="13" fill="#17645b"/>
+    <path d="M11 20c0-5 4-9 9-9 4 0 7 2 9 6-2-1-4-1-6 0-4 2-5 7-3 11-5 0-9-4-9-8Zm19 0c0 5-4 9-9 9-4 0-7-2-9-6 2 1 4 1 6 0 4-2 5-7 3-11 5 0 9 4 9 8Z" fill="#ddf2d9"/>
+    <text x="54" y="28" font-family="Arial,sans-serif" font-weight="700" font-size="26" letter-spacing="-1.4" fill="#122b29">freeglide<tspan fill="#fb764f">.</tspan></text>
+  </g>
+  <text x="78" y="213" font-family="Arial,sans-serif" font-weight="700" font-size="13" letter-spacing="3" fill="#56756a">YOUR AI. YOUR SCREEN. YOUR CALL.</text>
+  <text x="76" y="302" font-family="Arial,sans-serif" font-weight="600" font-size="67" letter-spacing="-3.8" fill="#122b29">Make your desktop</text>
+  <text x="76" y="379" font-family="Georgia,serif" font-style="italic" font-size="72" letter-spacing="-3" fill="#17645b">feel less like work.</text>
+  <text x="80" y="435" font-family="Arial,sans-serif" font-size="20" fill="#586a62">Voice, screen understanding, and the freedom to choose your AI.</text>
+  <g filter="url(#shadow)" transform="translate(740 432) rotate(-3)">
+    <rect width="372" height="136" rx="20" fill="#fffef9" stroke="#fff" stroke-width="2"/>
+    <circle cx="38" cy="40" r="17" fill="#e2f0e2"/>
+    <path d="M30 40c0-5 4-9 9-9 4 0 7 2 9 6-2-1-4-1-6 0-4 2-5 7-3 11-5 0-9-4-9-8Z" fill="#2d897a"/>
+    <text x="65" y="44" font-family="Arial,sans-serif" font-weight="700" font-size="15" fill="#688077">RIGHT HERE WITH YOU</text>
+    <text x="29" y="86" font-family="Arial,sans-serif" font-weight="600" font-size="25" letter-spacing="-.6" fill="#122b29">“I found it. Want me</text>
+    <text x="29" y="116" font-family="Arial,sans-serif" font-weight="600" font-size="25" letter-spacing="-.6" fill="#122b29">to open it?”</text>
+    <g transform="translate(300 84)" fill="#239b8e"><rect y="16" width="4" height="12" rx="2"/><rect x="9" y="4" width="4" height="24" rx="2"/><rect x="18" y="11" width="4" height="17" rx="2"/><rect x="27" y="1" width="4" height="27" rx="2"/></g>
+  </g>
+  <text x="80" y="573" font-family="Arial,sans-serif" font-weight="700" font-size="14" letter-spacing="1" fill="#47766a">FREEGLIDE FOR WINDOWS 10 &amp; 11</text>
+</svg>

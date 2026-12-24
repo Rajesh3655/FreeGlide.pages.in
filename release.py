@@ -1,6 +1,8 @@
 """Developer release helper. Run after building Freeglide.spec in a dedicated venv."""
 import importlib.metadata
 from pathlib import Path
+import re
+import shutil
 import sys
 from PyInstaller.loader.pyimod01_archive import ZlibArchiveReader
 
@@ -8,7 +10,8 @@ ROOT = Path(__file__).resolve().parent
 
 
 def verify():
-    archive = ZlibArchiveReader(str(ROOT / "build/Freeglide/PYZ-00.pyz"))
+    build = "build/latest/Freeglide/PYZ-00.pyz" if sys.platform=="win32" else "build/Freeglide/PYZ-00.pyz"
+    archive = ZlibArchiveReader(str(ROOT / build))
     count = 0
     for path in sorted((ROOT / "glide").rglob("*.py")):
         module = ".".join(path.relative_to(ROOT).with_suffix("").parts).removesuffix(".__init__")
@@ -20,7 +23,7 @@ def verify():
 
 
 def notices():
-    folder = ROOT / "dist/Freeglide"
+    folder = ROOT / 'dist/latest/Freeglide' if sys.platform=='win32' else ROOT / 'dist/Freeglide'
     if sys.platform=="darwin":
         folder = ROOT / "dist/Freeglide.app/Contents/Resources"
     sections = ["Freeglide third-party components and development environment",
@@ -40,6 +43,24 @@ def notices():
     (folder / "Third-party notices.txt").write_text("\n".join(sections),encoding="utf8")
 
 
+def website_installer():
+    if sys.platform != "win32":
+        return
+    script = (ROOT / "installer.iss").read_text(encoding="utf8")
+    match = re.search(r"^OutputBaseFilename=(.+)$", script, re.MULTILINE)
+    if not match:
+        raise RuntimeError("The Windows installer output name is missing.")
+    source = ROOT / "dist" / (match.group(1).strip() + ".exe")
+    if not source.is_file():
+        raise RuntimeError("Compile installer.iss before copying the Windows website download.")
+    folder = ROOT / "docs/downloads"
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / "Freeglide-Setup.exe"
+    shutil.copy2(source, target)
+    print(f"Published current Windows installer to {target.relative_to(ROOT)} ({target.stat().st_size / 1_000_000:.1f} MB).")
+
+
 if __name__=="__main__":
     verify()
     notices()
+    website_installer()

@@ -4,7 +4,11 @@ import threading
 from concurrent.futures import Future
 
 from PySide6.QtCore import Qt, QTimer, Signal, QEvent, QPoint, QPropertyAnimation, QEasingCurve
-from PySide6.QtGui import QFontDatabase, QFont, QShortcut
+from PySide6.QtGui import QFontDatabase, QFont, QShortcut, QPainter, QColor, QPen, QDesktopServices
+from PySide6.QtCore import QUrl
+from collections import deque
+from ..engine.providers import NAMES, credential
+from ..engine.connect import USAGE
 from PySide6.QtWidgets import (QApplication, QWidget, QFrame, QPlainTextEdit, QVBoxLayout,
                                QHBoxLayout, QMenu, QSystemTrayIcon, QInputDialog, QLineEdit)
 from ..settings import ASSETS, load_key, Settings, HOME, OS
@@ -23,6 +27,43 @@ TOP = Qt.WindowStaysOnTopHint | Qt.FramelessWindowHint | Qt.Tool
 
 class Draft(QPlainTextEdit):
     submit = Signal()
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.levels = deque(maxlen=90)
+        self.reduced = False
+
+    def amplitude(self, level, reduced=False):
+        self.reduced = reduced
+        if level is None:
+            if not self.levels:
+                return
+            self.levels.clear()
+            self.setPlaceholderText("Talk or type")
+        else:
+            self.setPlaceholderText("")
+            self.levels.append(max(0,min(100,level)))
+        self.viewport().update()
+
+    def paintEvent(self,event):
+        super().paintEvent(event)
+        if not self.levels or not self.document().isEmpty():
+            return
+        p = QPainter(self.viewport())
+        p.setRenderHint(QPainter.Antialiasing)
+        width,cy = self.viewport().width(), self.viewport().height()//2
+        positions = range(9,width-9,5)
+        n = min(len(self.levels),max(1,len(positions)))
+        pen = QPen(QColor("#139F9C"),2.6,Qt.SolidLine,Qt.RoundCap)
+        p.setPen(pen)
+        samples = list(self.levels)[-n:]
+        for i,x in enumerate(positions):
+            value = samples[i-len(positions)] if i>=len(positions)-n else 0
+            if self.reduced:
+                value = samples[-1] if i < (width/5)*samples[-1]/100 else 0
+            h = round(1+min(cy-3,12)*(value/100)**.65)
+            p.drawLine(x,cy-h,x,cy+h)
+        p.end()
 
     def keyPressEvent(self, e):
         if e.key() == Qt.Key_Escape:
@@ -125,6 +166,9 @@ class Bar(QWidget):
         self.continue_key.setEnabled(False)
         self.menu = QMenu(self)
         self.menu.addAction("Open", self.reveal)
+        self.switch_ai = self.menu.addAction("AI provider", self.connections)
+        self.usage_link = self.menu.addAction("Manage ChatGPT usage",lambda:QDesktopServices.openUrl(QUrl(USAGE)))
+        self.usage_link.setVisible(False)
         self.lite = self.menu.addAction("Lite mode")
         self.lite.setCheckable(True)
         self.lite.toggled.connect(self.halt)
@@ -142,7 +186,7 @@ class Bar(QWidget):
         self.shortcut = QShortcut("Ctrl+D", self, self.voice)
         self.wave = QTimer(self)
         self.wave.timeout.connect(self.activity)
-        self.wave.start(100)
+        self.wave.start(55)
         self.status("Ready")
         self.excluded = protect(self)
         self.move_top()
@@ -269,13 +313,14 @@ class Bar(QWidget):
         symbols = {"Ready":"◇", "Thinking":"◌", "Listening":"≋", "Acting":"➜", "Needs your OK":"⚠",
                    "Paused":"Ⅱ", "Offline":"×", "Connecting":"…"}
         txt = f"{symbols.get(state, '•')}  {state}"
-        if self.lite.isChecked():
+        if self.cfg.provider!="gemini":
+            txt += "    ·    "+("Using ChatGPT plan" if self.cfg.provider=="chatgpt" else NAMES[self.cfg.provider])
+        elif self.lite.isChecked():
             txt += "    ·    Lite mode"
         if self.task and getattr(self.task,"sharing",True):
             txt += "    ·    Screen shared"
-            if self.task.voice:
+            if self.task.voice and (self.task.live or self.task.listening or self.task.muted):
                 txt += "    ·    Mic muted" if self.task.muted else "    ·    Mic on"
-        self.base_status = txt
         if self.practice.isChecked():
             txt += "    ·    Practice"
         self.base_status = txt
@@ -286,8 +331,22 @@ class Bar(QWidget):
 
     def activity(self):
         t = self.task
-        if t and t.live and t.voice and not t.muted:
-            self.state.setText(self.base_status+"  "+ "▂▃▄▅▆▇"[:1+int(t.volume/20)])
+        if t and t.voice and not t.muted and t.listening and t.sharing and not self.choice:
+            self.draft.amplitude(t.volume,self.cfg.reduced)
+        else:
+            self.draft.amplitude(None)
+
+    def provider_changed(self):
+        self.switch_ai.setText("AI provider · "+NAMES[self.cfg.provider])
+        self.lite.setVisible(self.cfg.provider=="gemini")
+        self.usage_link.setVisible(self.cfg.provider=="chatgpt")
+        self.status("Ready")
+
+    def connections(self):
+        self.halt()
+        self.unwatch()
+        self.setup("key")
+        self.apply_settings()
 
     def history(self):
         self.halt()
@@ -375,7 +434,7 @@ class Bar(QWidget):
                 self.status("Ready","Review the request and press Enter to retry.")
             self.draft.setFocus()
         options = {"mic":("I can't hear you.","Open settings","Type instead"),
-                   "key":("Google did not accept this key.","Enter a new key","Close"),
+                   "key":(NAMES[self.cfg.provider]+" denied access.","Reconnect","Close"),
                    "offline":("I'm offline.","Retry","Close"),
                    "quota":("Live quota exhausted.","Use Lite mode","Close"),
                    "unavailable":("Gemini Live is unavailable.","Use Lite mode","Close")}
@@ -503,6 +562,7 @@ class Bar(QWidget):
 
     def voice_icon(self):
         on = self.task and self.task.voice
+        self.draft.amplitude(0 if on and not self.task.muted else None)
         self.mic.setIcon(icon("wave" if on else "mic"))
         self.mic.setAccessibleName("End voice" if on else "Start voice")
         self.mic.setToolTip(self.mic.accessibleName())
@@ -537,6 +597,7 @@ class Bar(QWidget):
             self.watcher = None
 
     def apply_settings(self):
+        self.provider_changed()
         if self.cfg.control and not self.watcher:
             try:
                 self.watcher = Watcher(self)
@@ -564,8 +625,8 @@ class Bar(QWidget):
         if self.budget.percent(self.cfg) >= 100:
             self.notice(100)
             return False
-        if not self.key and not self.setup("key"):
-            self.status("Ready", "Add a Gemini key in Settings.")
+        if not self.key and (not self.setup("key") or not self.key):
+            self.status("Ready", "Connect an AI provider in Settings.")
             return False
         for k in (["screen","microphone"] if voice else ["screen"]):
             if not getattr(self.cfg,k):
@@ -598,6 +659,8 @@ def main():
     bar = Bar()
     if "--self-test" in sys.argv:
         from ..engine.tools import config
+        from ..engine.speech import system_voices
+        from ..engine.connect import jwt
         import keyring
         from ..engine.audio import sd
         if sd is None or keyring.get_keyring().priority <= 0 or len(config(bar.cfg).tools[0].function_declarations)!=13:
@@ -606,10 +669,18 @@ def main():
         demo.show()
         app.processEvents()
         demo.reject()
+        prefs = Preferences(bar)
+        if prefs.provider.count()<7 or prefs.model.count()<2:
+            return 3
+        if OS=="Windows" and not system_voices():
+            return 4
+        prefs.reject()
         bar.reveal()
         QTimer.singleShot(450, bar.quit)
         return app.exec()
     bar.cfg = Settings.read()
+    if bar.cfg.provider=="gemini" and bar.cfg.models.get("gemini","gemini-live-1")!="gemini-live-1":
+        bar.lite.setChecked(True)
     bar.budget = Budget(HOME/"usage.json")
     bar.persist = True
     app.setStyleSheet(theme(bar.cfg.dark))
@@ -618,7 +689,7 @@ def main():
             return 0
     else:
         try:
-            bar.key = load_key()
+            bar.key = credential(bar.cfg)
         except Exception:
             bar.status("Ready", "Unlock the system keyring to access your key.")
     bar.apply_settings()

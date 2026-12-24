@@ -1,0 +1,13 @@
+{
+  "name": "Freeglide — AI for your desktop",
+  "short_name": "Freeglide",
+  "description": "A voice and screen AI assistant for Windows, with your choice of model.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f4ef",
+  "theme_color": "#f4f4ef",
+  "icons": [
+    {"src":"assets/mark.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}
+  ]
+}

@@ -10,21 +10,21 @@ MAX_STEPS = 20
 KEY_FILE = Path.home() / ".freeglide_key"
 
 
-def save_key(value):
+def save_key(value, name='Gemini'):
     import keyring
-    keyring.set_password("Freeglide", "Gemini", value)
-    if keyring.get_password("Freeglide", "Gemini") != value:
+    keyring.set_password("Freeglide", name, value)
+    if keyring.get_password("Freeglide", name) != value:
         raise RuntimeError("Couldn't verify the secure key store.")
 
 
-def load_key():
+def load_key(name='Gemini'):
     import keyring
-    if KEY_FILE.is_file():
+    if name=='Gemini' and KEY_FILE.is_file():
         value = KEY_FILE.read_text(encoding="utf-8").strip()
         if value:
             save_key(value)
             KEY_FILE.unlink()
-    return keyring.get_password("Freeglide", "Gemini") or ""
+    return keyring.get_password("Freeglide", name) or ""
 
 import json
 from dataclasses import asdict, dataclass, field
@@ -35,6 +35,11 @@ DEFAULT_SHORTCUT = "Ctrl+Space" if OS == "Darwin" else "Ctrl+Shift+Space"
 
 @dataclass
 class Settings:
+    provider: str = "gemini"
+    endpoint: str = "http://127.0.0.1:11434/v1"
+    models: dict = field(default_factory=dict)
+    catalogs: dict = field(default_factory=dict)
+    no_key: bool = False
     understood: bool = False
     setup: bool = False
     screen: bool = False
@@ -46,6 +51,9 @@ class Settings:
     thinking: str = "Fastest"
     focus: str = "Automatic"
     voice: str = "Kore"
+    voice_engine: str = "Automatic"
+    local_voice: str = "System default"
+    voice_rate: int = 2
     device: int | None = None
     headphones: bool = False
     dark: bool = False
@@ -72,11 +80,12 @@ class Settings:
         tmp.replace(HOME / "settings.json")
 
 
-def forget_key():
+def forget_key(name='Gemini'):
     import keyring
-    if keyring.get_password("Freeglide", "Gemini"):
-        keyring.delete_password("Freeglide", "Gemini")
-    KEY_FILE.unlink(missing_ok=True)
+    if keyring.get_password("Freeglide", name):
+        keyring.delete_password("Freeglide", name)
+    if name=='Gemini':
+        KEY_FILE.unlink(missing_ok=True)
 
 
 def test_key(value):

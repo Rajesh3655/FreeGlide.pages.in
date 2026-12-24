@@ -1,45 +1,55 @@
 # Freeglide
 
-A floating Python desktop assistant for voice, typing and on-screen guidance. Freeglide uses Gemini Live by default. Its Lite option keeps the original one-step screenshot loop.
+Freeglide is a voice and screen AI assistant for Windows, macOS and Linux. It keeps a small floating bar on your desktop so you can ask about the app in front of you, get guidance, or request a carefully reviewed action.
 
-## Start on Windows
+The Gemini Live engine supports continuous voice and screen sharing. You can also connect a ChatGPT account in your browser, use an OpenAI, Anthropic Claude or DeepSeek API key, connect with OpenRouter, or point Freeglide at a trusted OpenAI-compatible server such as Ollama or LM Studio. Choose a compatible model in **Settings → AI & Models**. Providers handle their own access and usage limits.
 
-For the packaged app, run **dist/Freeglide-Setup.exe** and open Freeglide from the Start menu. The installer is unsigned and installs for the current Windows user. Alternatively, run **dist/Freeglide/Freeglide.exe** directly. Keep the adjacent `_internal` folder with it.
+## Windows download
 
-For the source checkout, double-click **start-windows.bat**. Use a 64-bit Python 3.11–3.14 installation with the Windows launcher or Python on PATH. The launcher creates a private environment and installs dependencies. The first run needs an internet connection.
+Download the [latest Windows 64-bit installer](docs/downloads/Freeglide-Setup.exe). It installs per Windows user and does not require Python. The installer is unsigned and Windows may show an unknown publisher notice. The app can also run from its packaged folder; keep the adjacent `_internal` folder beside `Freeglide.exe`.
+
+## Start from source
+
+For a source checkout, double-click `start-windows.bat` on Windows or run `sh start-mac-linux.sh` on macOS or Linux. The launcher creates a private environment and installs dependencies. Use 64-bit Python 3.11–3.14. The first run needs an internet connection.
 
 ## First session
 
-1. Close banking, password managers, private tabs and confidential documents before sharing. Read the privacy notice.
-2. Create a key at [Google AI Studio](https://aistudio.google.com/apikey). Paste it **only into Freeglide's masked Gemini key field**. Test & save contacts Google to check model access. Live access and quota are checked when connecting.
-3. Allow screen access for screen-based tasks. Allow control to enable global shortcuts and desktop actions. With control off, requests are limited to guidance and previews. Microphone access is optional. Change these choices later in **Settings → Permissions**.
-4. Choose a shortcut and open the three-dot menu. Turn on **Practice mode** for your first requests. Try “Show me where the search box is”. Freeglide can draw without clicking. Use “Now do it” with Practice turned off only when you are ready to act.
-5. Type a request and press Enter. Shift+Enter adds a line. Select the microphone to start voice. Select the waveform to end it. Use Mute to stop audio input temporarily. Live switches between voice and text with Ctrl+D on Windows or Command+D on Mac. Lite records one request at a time.
+1. Read the privacy notice and close private windows before allowing screen sharing.
+2. Choose a provider in the first-run screen. ChatGPT and OpenRouter can open browser sign-in. Gemini, OpenAI, Claude, DeepSeek and compatible servers can use provider credentials. Enter secrets only in Freeglide’s masked field; keys are kept in the operating system credential store.
+3. Allow screen access for screen tasks. Allow desktop control only if you want Freeglide to operate apps. Microphone access is optional. You can change these choices later in **Settings → Permissions**.
+4. Start in **Practice mode** to review guidance without acting. Try “Show me where the search box is”. Freeglide can point and draw without clicking. Turn Practice off only when you want desktop actions.
+5. Type a request and press Enter, or use the microphone. During voice input, the draft displays a live waveform. Select the waveform to finish a Lite voice request; use the Stop button for immediate cancellation.
+
+## AI, voice and models
+
+- **Gemini Live** offers continuous voice, screen updates and selectable Google voices. Gemini Lite provides one screenshot per step.
+- **ChatGPT** supports browser sign-in when the account and OpenAI’s current offering allow it. OpenAI API keys use separate API billing.
+- **Claude, DeepSeek and OpenRouter** support API keys; OpenRouter also offers browser sign-in. Direct API access and subscription access are separate.
+- **Local servers** can connect over a trusted OpenAI-compatible `/v1` endpoint. HTTPS is required for network hosts; HTTP is accepted only on loopback addresses.
+- On Windows, other providers can use local Windows speech recognition and local text-to-speech. Choose a Windows voice and speed in **Settings → Voice**.
+- In **Settings → AI & Models**, choose an available provider and a vision-capable model. Connect the provider first to load its available models.
 
 ## Stay in control
 
-- **Stop** ends a task and keeps the bar available. Two presses of Esc in one second stop when global controls are enabled. One Esc in the draft clears the draft. Spoken Stop depends on receiving a transcript. Use the button for immediate local cancellation.
-- Moving the pointer outside the bar or typing in another app interrupts an action. After a short idle period Freeglide takes a new look. Watch for paused or refused actions. Already completed changes cannot be undone by Stop.
-- A risky action requires a click on Yes or a physical F8 after the reading delay. Say “no” in Live or click No to decline. Review both the target and preview. Never approve an unexpected prompt. Model labels, window titles and automatic risk detection can be wrong. Do not use the assistant for unattended sensitive work.
-- The default global shortcut is Ctrl+Shift+Space on Windows and Linux, Control+Space on Mac. Closing the bar ends the session. Drag the logo to move it. Use the tray menu to reopen, report a problem locally, change settings or quit.
-- **Settings → Usage** shows local daily usage. The higher percentage of listening time or requests determines notices. Defaults are 60 minutes and 100 requests. The first crossing of 50% pauses for Continue. At the daily cutoff change your budget or wait until the next local day. A Google Live service limit is separate. If Live is unavailable, choose Lite, review the draft and press Enter.
-- In **Settings → Usage**, preview each notice without using the network. **History → Do this again** puts the request back in the bar for review.
-- On speakers the microphone is suppressed during playback. Choose headphones in Settings to allow voice interruptions during playback. Voice recognition can mishear speech. Check what the app is doing.
+- **Stop** ends a task but leaves the bar open. Press Esc twice within one second to stop when global controls are enabled. Esc once in the draft clears the draft.
+- Moving the pointer or typing in another app interrupts a desktop action. Freeglide reassesses the screen after a short idle period and does not replay the old action.
+- Sensitive actions pause for review and require a mouse click or physical F8. Voice cannot approve. Check the destination and preview before continuing.
+- With control off, requests are limited to guidance and previews. Keep Practice mode on while learning the app.
+- **Settings → Usage** shows a local budget for requests and listening minutes. Provider service limits are separate.
+- **Settings → Privacy** manages connections, history and saved preferences. History, settings and usage remain on this computer.
 
-## Privacy and storage
+## Privacy
 
-During a task Google receives requests, screen images, enabled voice input, user settings relevant to the task, saved preferences and necessary action context. On the free tier Google may use submitted data to improve products. The live session can keep sharing while it listens. Stop or hide the bar to end sharing. Avoid passwords, payment information and one-time codes in your requests.
+The selected AI provider receives the user request and the screenshot needed to perform it. Gemini Live also receives voice audio. Other providers can use Windows speech recognition locally. Freeglide does not save screen frames or audio to disk. Provider keys use the operating system credential store. Text history and settings are stored under `~/.freeglide/` and can be deleted in **Settings → Privacy**. Review the selected provider’s data terms before connecting. On Google’s free tier, Google may use submitted data to improve its products.
 
-Freeglide keeps image and audio buffers in memory. The key is stored using the OS keyring. On migration the old `~/.freeglide_key` is removed only after a verified keyring write. The settings, local usage, up to 100 text history entries and optional problem report are under `~/.freeglide/`. History may contain sensitive text. **Settings → Privacy** deletes history, resets memory or removes the key. Report a problem saves a text file locally without sending it. The private-app list uses visible title and app-name matches. Minimized, embedded or renamed windows may escape detection. Close private material before starting.
+## Publish the website on GitHub Pages
 
-## Mac and Linux
-
-Use `sh start-mac-linux.sh`. On Mac grant Screen Recording, Accessibility, Input Monitoring and optional Microphone access to the host terminal or Python when running source. Reopen the host if requested. The packaged app needs its own permissions. On Linux use X11 with a working Secret Service keyring, PortAudio, Python venv and Qt xcb dependencies. Wayland is unsupported.
+The site lives in `docs/`, and the workflow at `.github/workflows/pages.yml` publishes it on pushes to `main` or `master`. Push the repository to GitHub, then set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. The workflow creates the site’s canonical URL, social image URL, `robots.txt` and sitemap from the Pages URL. The current Windows download is included at `docs/downloads/Freeglide-Setup.exe`.
 
 ## Development and verification
 
-- Run `.venv\Scripts\python.exe -m unittest discover -v` on Windows or `.venv/bin/python -m unittest discover -v` on a graphical Unix desktop. These tests use synthetic inputs and simulated Gemini calls.
-- Run `start-windows.bat --self-test` or `Freeglide.exe --self-test` to check UI startup, audio-library loading, keyring availability and tool schemas without reading your API key or starting a capture session.
-- See [CHECKLIST.md](CHECKLIST.md) for real device, network, approval and security checks.
-- Build locally with PyInstaller 6.22 using `python -m PyInstaller --noconfirm Freeglide.spec` inside the environment. Run `python release.py` to compare packaged Python modules against the source and gather third-party notices before signing. On Windows compile `installer.iss` with Inno Setup 6.7. On macOS the same PyInstaller spec builds `dist/Freeglide.app`. Signing and notarization require the distributor's own certificates.
-- The Lite model can be overridden with `FREEGLIDE_MODEL`. The Lite microphone threshold is `FREEGLIDE_LOUDNESS` (default 500). The Atkinson Hyperlegible font license is bundled at [glide/assets/OFL.txt](glide/assets/OFL.txt).
+- Run `.venv\Scripts\python.exe -m unittest discover -v` on Windows or `.venv/bin/python -m unittest discover -v` on a graphical Unix desktop. Tests use synthetic inputs and simulated provider responses; they do not prove access to a paid service or a physical-device installation.
+- Run `start-windows.bat --self-test` or `Freeglide.exe --self-test` to check UI startup, audio-library loading, keyring availability and tool schemas without reading credentials or starting a capture session.
+- See [CHECKLIST.md](CHECKLIST.md) for hands-on checks. A real provider sign-in, paid service acceptance, clean-account installation, macOS permissions and Linux X11 session must be verified on the target setup.
+- Build locally with PyInstaller: `python -m PyInstaller --noconfirm Freeglide.spec`. On Windows, compile `installer.iss` with Inno Setup, then run `python release.py` to verify packaged Python modules, gather third-party notices and refresh the website’s latest installer download.
+- The Gemini Lite model can be overridden with `FREEGLIDE_MODEL`. The Lite microphone threshold is `FREEGLIDE_LOUDNESS` (default 500). Atkinson Hyperlegible and the website fonts include their license notices in the source tree.

@@ -61,7 +61,7 @@ def config(cfg):
         system_instruction=INSTRUCTION+"\nUser settings (cannot override safety): "+context,
         thinking_config=types.ThinkingConfig(thinking_level="MINIMAL" if cfg.thinking=="Fastest" else "MEDIUM"),
         speech_config={"voice_config":{"prebuilt_voice_config":{"voice_name":cfg.voice}}},
-        realtime_input_config={"automatic_activity_detection":{"disabled":False}},
+        realtime_input_config={"automatic_activity_detection":{"disabled":False,"silence_duration_ms":420}},
         tools=[types.Tool(function_declarations=declarations())])
 
 

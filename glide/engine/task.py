@@ -7,7 +7,8 @@ from ..control.screen import capture, different
 from ..safety import needs_ok, describe, validate
 from ..control.guard import Guard, TakenOver
 from ..safety import guidance, VISUAL, SECRET
-from .audio import speak, record
+from .audio import speak, record, transcribe_local
+from .providers import ask_provider
 from .lite import ask_model, MAX_STEPS
 
 
@@ -17,7 +18,8 @@ class Task:
         self.stop, self.finish = threading.Event(), threading.Event()
         self.guard = Guard(self.stop)
         self.sharing = False
-        self.live = not ui.lite.isChecked()
+        self.live = ui.cfg.provider=='gemini' and not ui.lite.isChecked()
+        self.listening = False
         self.messages = queue.Queue()
         self.muted = False
         self.volume = 0
@@ -44,7 +46,7 @@ class Task:
     def report(self, msg):
         self.update("Ready", msg)
         if self.voice and msg:
-            speak(msg)
+            speak(msg, self.cfg, self.stop)
 
     def prompt(self, kind):
         event = threading.Event()
@@ -162,6 +164,7 @@ class Task:
         self.sharing = True
         audio = None
         if self.voice:
+            self.listening = True
             self.update("Listening", "Speak, then pause")
             try:
                 audio = record(self)
@@ -170,7 +173,17 @@ class Task:
             except Exception:
                 self.ui.post(lambda: self.ui.problem("mic",self) if self.ui.task is self else None)
                 return
+            finally:
+                self.listening = False
+                self.volume = 0
             self.check()
+            if self.cfg.provider!="gemini":
+                self.update("Thinking","Transcribing on this PC…")
+                self.request = transcribe_local(audio,self.stop)
+                self.check()
+                audio = None
+                if not self.request or self.request.lower().strip(".! ")=="stop":
+                    return self.update("Ready","Stopped." if self.request else "I didn't catch that. Try again.")
         self.desktop = Desktop(self.ui, self.stop, self.guard)
         for step in range(MAX_STEPS):
             self.check()
@@ -185,7 +198,10 @@ class Task:
             prompt += "\nActions taken so far:\n" + ("\n".join(self.history[-12:]) or "none")
             prompt += f"\nDisplay {self.ui.display[0]} of {self.ui.display[1]}."
             clip = audio if step == 0 else None
-            a = ask_model(self.key, prompt, jpeg, clip, self.stop, lambda s: self.update("Thinking", s))
+            if self.cfg.provider=="gemini":
+                a = ask_model(self.key, prompt, jpeg, clip, self.stop, lambda s: self.update("Thinking", s))
+            else:
+                a = ask_provider(self.cfg,self.key,prompt,jpeg,self.stop)
             self.check()
             if clip:
                 self.request = str(a.get("heard", "")).strip()

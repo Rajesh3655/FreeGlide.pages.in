@@ -7,6 +7,8 @@ from google import genai
 from google.genai import types
 
 from .streams import Streams
+from .speech import Narrator
+from ..settings import OS
 from .tools import LIVE_MODEL, config, action
 from ..control.desktop import Desktop
 from ..control.guard import TakenOver, Stopped
@@ -24,6 +26,7 @@ class Live:
         self.t = task
         self.ui = task.ui
         self.media = Streams(task)
+        self.local = Narrator(task.cfg) if OS=="Windows" and task.cfg.voice_engine=="Windows local" else None
         self.epoch = 0
         self.last_frame = None
         self.reply = self.heard = ""
@@ -40,6 +43,8 @@ class Live:
         if self.busy or self.inflight:
             self.t.guard.takeover(0)
         self.media.flush()
+        if self.local:
+            self.local.clear()
         self.permitted = False
         if self.ui.pending:
             self.ui.post(lambda: self.ui.answer(False) if self.ui.task is self.t else None)
@@ -66,6 +71,8 @@ class Live:
         if event == 50:
             self.half = True
             self.media.listen(False)
+            if self.local:
+                self.local.clear()
             self.media.flush()
             if self.busy:
                 self.cancel()
@@ -97,6 +104,11 @@ class Live:
                 self.permitted = True
                 await self.session.send_realtime_input(text=msg)
                 t.update("Thinking")
+            if self.local:
+                if not t.voice:
+                    self.local.clear()
+                elif self.local.playing():
+                    self.media.playing = time.monotonic()+.25
             active = t.voice and not t.muted and t.cfg.microphone
             try:
                 self.media.listen(active)
@@ -166,9 +178,11 @@ class Live:
                         self.transcript(sc.input_transcription.text)
                     if sc.output_transcription and sc.output_transcription.text:
                         self.reply += sc.output_transcription.text
+                        if self.local and self.t.voice and not self.half:
+                            self.local.feed(sc.output_transcription.text)
                         if not self.ui.pending:
                             self.t.update("Listening" if self.t.voice else "Thinking",self.reply[-700:])
-                    if sc.model_turn and self.t.voice and not self.half:
+                    if sc.model_turn and self.t.voice and not self.half and not self.local:
                         for part in sc.model_turn.parts or []:
                             if part.inline_data and part.inline_data.data and part.inline_data.mime_type.startswith("audio/"):
                                 try:
@@ -177,6 +191,8 @@ class Live:
                                     self.t.voice = False
                                     self.problem("mic")
                     if sc.turn_complete:
+                        if self.local and self.t.voice and not self.half:
+                            self.local.feed("",final=True)
                         self.heard = ""
                         if not self.ui.pending:
                             self.t.update("Listening" if self.t.voice else "Ready", self.reply[-700:])
@@ -313,5 +329,7 @@ class Live:
                     await asyncio.sleep(.6*(attempt+1))
         finally:
             self.media.close()
+            if self.local:
+                self.local.close()
             await client.aio.aclose()
             client.close()

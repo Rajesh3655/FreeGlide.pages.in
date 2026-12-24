@@ -37,3 +37,14 @@ Use a test account, a harmless document and a blank draft. Close private windows
 - [ ] Check an actual half-budget pause with a small limit. Confirm the microphone is off until continuation. Verify that the meter survives restart.
 - [ ] Add a private window title before sharing. Open that window during a session. Check that sharing stops. Review remembered preferences and test Reset. Use History → Do this again. Verify it populates an editable draft. Delete history and remove the key on a disposable profile.
 - [ ] On a clean Windows account launch the installer, check the shortcut, start the app without Python and check uninstall. On Mac build and test the app bundle on a Mac. Test Linux using X11.
+
+## 6. Provider, model and Windows voice settings
+
+- [ ] Open **Settings → AI & Models** before connecting. Confirm the provider and model selectors are visible and Gemini Live and Gemini Lite are listed. Select a different provider and confirm its model list stays unavailable until a connection is verified.
+- [ ] On a test key/account, connect a provider, load its available vision models and choose one. Save, restart Freeglide and confirm the provider and model persist. Run a harmless Practice-mode screenshot task with that model.
+- [ ] For ChatGPT, use browser sign-in and verify the model list only contains compatible vision models. Confirm the app returns to a reconnect message if access expires. Do not put account tokens in chat or a report.
+- [ ] For OpenRouter, test its browser authorization or a masked API key. If selecting Claude or DeepSeek, confirm the model filter finds only a compatible vision model. Direct Claude and DeepSeek API keys should remain separate from provider subscription sign-in.
+- [ ] If a trusted local service is available, connect an OpenAI-compatible `/v1` URL. Check that loopback HTTP is accepted, an HTTPS network host is accepted, and an ordinary remote HTTP URL is rejected.
+- [ ] On Windows open **Settings → Voice**. Choose each available installed voice, move the rate control and play a reply. Test Windows local dictation with the selected non-Gemini provider and verify dictated text appears before a screen task begins.
+- [ ] While voice listening, confirm the draft waveform changes with microphone level and stops when listening ends, the task is muted or screen sharing pauses. Confirm reduced-motion mode limits the waveform animation.
+- [ ] Check the website locally at desktop and phone widths. Verify the Windows download URL resolves to the installer in `docs/downloads/Freeglide-Setup.exe`, all provider claims match the app, and the page describes only the current release.
