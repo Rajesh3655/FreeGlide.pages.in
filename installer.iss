@@ -1,7 +1,7 @@
 [Setup]
 AppId=FreeglideDesktop
 AppName=Freeglide
-AppVersion=1.1.2
+AppVersion=1.1.3
 DefaultDirName={localappdata}\Programs\Freeglide
 DefaultGroupName=Freeglide
 PrivilegesRequired=lowest
@@ -17,7 +17,7 @@ WizardStyle=modern
 SetupIconFile=glide\assets\Freeglide.ico
 UninstallDisplayIcon={app}\Freeglide.exe
 OutputDir=dist
-OutputBaseFilename=Freeglide-Setup-1.1.2
+OutputBaseFilename=Freeglide-Setup-1.1.3
 Compression=lzma2/max
 SolidCompression=yes
 
@@ -26,9 +26,12 @@ Source: "dist\latest\Freeglide\*"; DestDir: "{app}"; Flags: ignoreversion recurs
 Source: "README.md"; DestDir: "{app}"
 Source: "CHECKLIST.md"; DestDir: "{app}"
 
+[Tasks]
+Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional icons:"; Flags: unchecked; Check: not Portable
+
 [Icons]
 Name: "{group}\Freeglide"; Filename: "{app}\Freeglide.exe"; Check: not Portable
-Name: "{userdesktop}\Freeglide"; Filename: "{app}\Freeglide.exe"; Check: not Portable
+Name: "{userdesktop}\Freeglide"; Filename: "{app}\Freeglide.exe"; Tasks: desktopicon; Check: not Portable
 
 [Run]
 Filename: "{app}\Freeglide.exe"; Description: "Open Freeglide"; Flags: nowait postinstall skipifsilent
