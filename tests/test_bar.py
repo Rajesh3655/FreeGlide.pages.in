@@ -13,6 +13,7 @@ class BarTest(unittest.TestCase):
     def setUp(self):
         self.bar = Bar()
         self.bar.key = "test-only"
+        self.bar.lite.setChecked(True)
         self.bar.cfg.screen = self.bar.cfg.control = self.bar.cfg.microphone = True
         self.bar.reveal()
         self.app.processEvents()

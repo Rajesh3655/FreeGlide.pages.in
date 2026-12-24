@@ -71,10 +71,12 @@ class Bar(QWidget):
         self.draft.submit.connect(self.submit)
         self.go = button("Submit request", self.submit, "icon", "go")
         self.mic = button("Start voice", self.voice, "icon", "mic")
+        self.mute = button("Mute", self.toggle_mute)
+        self.mute.hide()
         self.stop_button = button("Stop", self.halt, "stop")
         menu_btn = button("Menu", self.toggle_menu, "icon", "menu")
         self.close_btn = button("Minimize Freeglide", self.minimize, "icon", "close")
-        for w in (self.logo, self.draft, self.go, self.mic, self.stop_button, menu_btn, self.close_btn):
+        for w in (self.logo, self.draft, self.go, self.mic, self.mute, self.stop_button, menu_btn, self.close_btn):
             row.addWidget(w)
         self.close_btn.hide()
         self.state = label("", "brand")
@@ -95,8 +97,21 @@ class Bar(QWidget):
         self.box.addWidget(self.actions)
         self.question.hide()
         self.actions.hide()
+        self.prompt_row = QFrame()
+        line = QHBoxLayout(self.prompt_row)
+        line.setContentsMargins(0,0,0,0)
+        self.positive = button("Continue",lambda:self.choose(True),"primary")
+        self.negative = button("Stop",lambda:self.choose(False))
+        line.addWidget(self.positive)
+        line.addWidget(self.negative)
+        self.box.addWidget(self.prompt_row)
+        self.prompt_row.hide()
+        self.choice = None
         self.menu = QMenu(self)
         self.menu.addAction("Open", self.reveal)
+        self.lite = self.menu.addAction("Lite mode")
+        self.lite.setCheckable(True)
+        self.lite.toggled.connect(self.halt)
         self.practice = self.menu.addAction("Practice mode")
         self.practice.setCheckable(True)
         self.practice.toggled.connect(self.halt)
@@ -108,6 +123,9 @@ class Bar(QWidget):
         self.tray.setContextMenu(self.menu)
         self.tray.activated.connect(lambda why: self.reveal() if why == QSystemTrayIcon.Trigger else None)
         self.shortcut = QShortcut("Meta+D" if OS == "Darwin" else "Ctrl+D", self, self.voice)
+        self.wave = QTimer(self)
+        self.wave.timeout.connect(self.activity)
+        self.wave.start(100)
         self.status("Ready")
         self.excluded = protect(self)
         self.move_top()
@@ -194,15 +212,79 @@ class Bar(QWidget):
     def status(self, state, detail=""):
         symbols = {"Ready":"◇", "Thinking":"◌", "Listening":"≋", "Acting":"➜", "Needs your OK":"⚠",
                    "Paused":"Ⅱ", "Offline":"×", "Connecting":"…"}
-        txt = f"{symbols.get(state, '•')}  {state}    ·    Lite mode"
+        txt = f"{symbols.get(state, '•')}  {state}"
+        if self.lite.isChecked():
+            txt += "    ·    Lite mode"
         if self.task:
             txt += "    ·    Screen shared"
+            if self.task.voice:
+                txt += "    ·    Mic muted" if self.task.muted else "    ·    Mic on"
+        self.base_status = txt
         if self.practice.isChecked():
             txt += "    ·    Practice"
+        self.base_status = txt
         self.state.setText(txt)
         self.detail.setText(detail)
         self.detail.setVisible(bool(detail))
         self.fit()
+
+    def activity(self):
+        t = self.task
+        if t and t.live and t.voice and not t.muted:
+            self.state.setText(self.base_status+"  "+ "▂▃▄▅▆▇"[:1+int(t.volume/20)])
+
+    def prompt(self, task, kind, event):
+        if self.task is not task:
+            return
+        def decide(ok):
+            task.decision = ok
+            event.set()
+            if not ok:
+                self.halt()
+        text = "Resume the interrupted task?" if kind=="resume" else "You've used half of today's budget."
+        self.offer(text,"Continue","Stop",decide)
+
+    def offer(self, message, yes, no, fn):
+        self.choice = fn
+        self.positive.setText(yes)
+        self.negative.setText(no)
+        self.prompt_row.show()
+        self.status("Paused",message)
+        self.positive.setFocus()
+
+    def choose(self, yes):
+        if self.choice:
+            fn,self.choice = self.choice,None
+            self.prompt_row.hide()
+            fn(yes)
+            self.fit()
+
+    def problem(self, kind, task):
+        from ..control.access import privacy
+        if self.task is not task:
+            return
+        req = task.request
+        self.halt()
+        def retry(yes):
+            if yes:
+                if kind=="key":
+                    return self.setup("key")
+                if kind=="mic":
+                    return privacy("microphone") or self.settings()
+                if kind!="offline":
+                    self.lite.setChecked(True)
+                if req:
+                    self.draft.setPlainText(req)
+                self.status("Ready","Review the request and press Enter to retry.")
+            self.draft.setFocus()
+        options = {"mic":("I can't hear you.","Open settings","Type instead"),
+                   "key":("Google did not accept this key.","Enter a new key","Close"),
+                   "offline":("I'm offline.","Retry","Close"),
+                   "quota":("Live quota exhausted.","Use Lite mode","Close"),
+                   "unavailable":("Gemini Live is unavailable.","Use Lite mode","Close")}
+        self.offer(*options[kind],retry)
+        if kind=="offline":
+            self.status("Offline","I'm offline.")
 
     def confirm(self, task, action, event):
         if self.task is not task or task.stop.is_set():
@@ -273,6 +355,9 @@ class Bar(QWidget):
         if self.task:
             self.task.stop.set()
         self.answer(False)
+        self.choice = None
+        self.prompt_row.hide()
+        self.mute.hide()
         self.task = None
         self.clear()
         self.mic.setIcon(icon("mic"))
@@ -281,11 +366,14 @@ class Bar(QWidget):
     def finished(self, task):
         if task is self.task:
             self.task = None
+            self.mute.hide()
             self.context = (task.request or "")[-500:]
             self.mic.setIcon(icon("mic"))
             self.status("Ready", self.detail.text())
 
     def submit(self):
+        if self.choice:
+            return self.choose(True)
         text = self.draft.toPlainText().strip()
         if text.lower() == "stop":
             self.halt()
@@ -294,10 +382,31 @@ class Bar(QWidget):
         self.draft.clear()
 
     def voice(self):
-        if self.task and self.task.voice:
+        if self.task and self.task.live:
+            if not self.task.voice and not self.cfg.microphone:
+                return self.status("Paused","Enable microphone access in Settings.")
+            self.task.voice = not self.task.voice
+            self.task.muted = False
+            self.voice_icon()
+            self.status("Listening" if self.task.voice else "Ready", self.detail.text())
+        elif self.task and self.task.voice:
             self.task.finish.set()
         else:
             self.start("", True)
+
+    def voice_icon(self):
+        on = self.task and self.task.voice
+        self.mic.setIcon(icon("wave" if on else "mic"))
+        self.mic.setAccessibleName("End voice" if on else "Start voice")
+        self.mic.setToolTip(self.mic.accessibleName())
+        self.mute.setVisible(bool(on and self.task.live))
+        self.mute.setText("Unmute" if self.task and self.task.muted else "Mute")
+
+    def toggle_mute(self):
+        if self.task:
+            self.task.muted = not self.task.muted
+            self.voice_icon()
+            self.status("Ready" if self.task.muted else "Listening",self.detail.text())
 
     def report(self):
         HOME.mkdir(parents=True, exist_ok=True)
@@ -330,6 +439,12 @@ class Bar(QWidget):
         return Setup(self, single).exec()
 
     def start(self, request, voice):
+        if self.task and self.task.live and not voice:
+            if self.pending:
+                self.answer(False)
+            self.task.guard.takeover(0)
+            self.task.messages.put(request)
+            return True
         if self.task:
             self.status("Acting", "Stop the current task first.")
             return False
@@ -346,7 +461,7 @@ class Bar(QWidget):
             self.clear()
             return True
         self.task = Task(self, request, voice)
-        self.mic.setIcon(icon("wave" if voice else "mic"))
+        self.voice_icon()
         self.status("Listening" if voice else "Thinking")
         threading.Thread(target=self.task.run, daemon=True).start()
         return True

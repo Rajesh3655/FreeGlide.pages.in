@@ -1,4 +1,6 @@
 import threading
+import asyncio
+import queue
 
 from ..control.desktop import Desktop, Stopped
 from ..control.screen import capture
@@ -14,6 +16,11 @@ class Task:
         self.ui, self.request, self.voice = ui, request, voice
         self.stop, self.finish = threading.Event(), threading.Event()
         self.guard = Guard(self.stop)
+        self.live = not ui.lite.isChecked()
+        self.messages = queue.Queue()
+        self.muted = False
+        self.volume = 0
+        self.dialog = None
         self.number = None
         self.failures = 0
         self.cfg = ui.cfg
@@ -35,6 +42,15 @@ class Task:
         self.update("Ready", msg)
         if self.voice and msg:
             speak(msg)
+
+    def prompt(self, kind):
+        event = threading.Event()
+        self.dialog = (kind, event)
+        self.ui.post(lambda: self.ui.prompt(self, kind, event))
+        while not event.wait(.05):
+            self.check()
+        self.check()
+        return self.decision
 
     def action(self, a):
         self.check()
@@ -65,7 +81,7 @@ class Task:
             approved = threading.Event()
             self.ui.call(lambda: self.ui.confirm(self, a, approved))
             while not approved.wait(0.05):
-                self.check()
+                self.guard.check()
             self.check()
             if not self.approved:
                 self.update("Ready", "Declined. Nothing sent or changed.")
@@ -84,11 +100,15 @@ class Task:
 
     def run(self):
         try:
-            self.run_lite()
+            if self.live:
+                from .live import Live
+                asyncio.run(Live(self).run())
+            else:
+                self.run_lite()
         except Stopped:
             pass
         except PermissionError:
-            self.update("Ready", "Google did not accept this key.")
+            self.ui.post(lambda: self.ui.problem("key",self))
         except Exception as exc:
             if not self.stop.is_set():
                 self.update("Ready", str(exc) if isinstance(exc, (ValueError, RuntimeError)) else
@@ -100,7 +120,11 @@ class Task:
         audio = None
         if self.voice:
             self.update("Listening", "Speak, then pause")
-            audio = record(self)
+            try:
+                audio = record(self)
+            except Exception:
+                self.ui.post(lambda: self.ui.problem("mic",self) if self.ui.task is self else None)
+                return
             self.check()
         self.desktop = Desktop(self.ui, self.stop, self.guard)
         for step in range(MAX_STEPS):
@@ -118,6 +142,8 @@ class Task:
             self.check()
             if clip:
                 self.request = str(a.get("heard", "")).strip()
+                if self.request.lower().rstrip(".! ") == "stop":
+                    return self.update("Ready","Stopped.")
                 if not self.request:
                     return self.update("Ready", "I didn't catch that. Try again.")
             try:

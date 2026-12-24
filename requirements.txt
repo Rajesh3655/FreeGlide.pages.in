@@ -5,3 +5,4 @@ sounddevice
 requests
 PySide6-Essentials>=6.8,<7
 keyring>=25
+google-genai>=3.12,<4
