@@ -40,6 +40,11 @@ SHELLS = re.compile(r"terminal|powershell|command prompt|\bcmd\b|\brun\b|shell|r
 def needs_ok(a):
     """Should the user approve this first? Does not rely on the model's risk label alone."""
     kind = a.get("action")
+    if kind not in VISUAL and (not str(a.get("target") or "").strip() and kind != "open_app"):
+        return True
+    if kind in ("click", "double_click", "right_click", "drag", "key", "type"):
+        if RISKY.search(str(a.get("intent", ""))) or SHELLS.search(str(a.get("intent", ""))):
+            return True
     if kind in ("key", "press_keys"):
         keys = str(a.get("keys","")).lower().replace(" ","").split("+")
         if any(k in keys for k in ("enter","return","del","delete","space","f4")) or (
@@ -56,13 +61,7 @@ def needs_ok(a):
         return True
     if kind == "open_app":
         return any(p.search(str(a.get("app", ""))) for p in (RISKY, SHELLS))
-    if kind == "type":
-        return bool(SHELLS.search(target))
-    if kind == "key":
-        keys = str(a.get("keys", "")).lower().replace(" ", "")
-        if re.search(r"(^|\+)(del|delete)($|\+)", keys) or keys in ("win+r", "super+r", "win+x", "ctrl+enter", "cmd+enter", "enter", "return"):
-            return True
-    return bool(RISKY.search(target))
+    return False
 
 
 def describe(a):
@@ -74,19 +73,28 @@ def describe(a):
         return f"press {a.get('keys')} {what}".strip()
     return f"{kind.replace('_', ' ')} {what}".strip()
 
-SECRET = re.compile(r"pass(?:word|code)|one[- ]?time|security code|\botp\b|\bpin\b|card (number|details)|\bcvv\b|verification code|2fa|api[-_ ]?key|(?:\d[ -]?){13,19}", re.I)
+SECRET = re.compile(r"pass(?:word|code)|one[- ]?time|security code|\botp\b|\bpin\b|card (number|details)|\bcvv\b|verification code|2fa|api[-_ ]?key|(?:\d[ -]?){13,19}|AIza[\w-]{25,}|\b\d{4,8}\b", re.I)
 
 
 def validate(a):
     kind = a["action"]
-    if kind in ("type", "key", "open_app", "open_url"):
+    if kind in ("click","right_click","double_click","drag","scroll","type","draw","point"):
+        for k in (("x","y","x2","y2") if kind=="drag" else ("x","y")):
+            if not isinstance(a.get(k),(int,float)) or not 0 <= a[k] <= 1000:
+                raise ValueError("The target is outside the current display.")
+    if kind in ("type", "type_text", "key", "press_keys", "open_app", "open_url"):
         value = str(a.get("text") or a.get("app") or a.get("url") or "")
-        if SECRET.search(value + " " + str(a.get("target", ""))) or re.fullmatch(r"\s*\d{4,8}\s*", value):
+        if SECRET.search(value + " " + str(a.get("target", ""))):
             raise ValueError("Please enter sensitive information yourself.")
+        if re.search(r"[\x00-\x09\x0b-\x1f\x7f]", value):
+            raise ValueError("Control characters aren't allowed.")
         if kind == "open_app" and not re.fullmatch(r"[\w .()-]{1,80}", value):
             raise ValueError("Use an application name only.")
-        if kind == "key" and re.search(r"(^|\+)(f8|ctrl\+v|cmd\+v|shift\+insert)$", str(a["keys"]).lower().replace(" ", "")):
-            raise ValueError("Please perform that shortcut yourself.")
+        if kind in ("key","press_keys"):
+            keys = {k.strip().lower() for k in str(a["keys"]).split("+")}
+            if ("f8" in keys or "v" in keys and keys.intersection(("ctrl","control","cmd","command","meta","win","super"))
+                    or any(k.isdigit() for k in keys) or any(ord(c)<32 for c in str(a["keys"]))):
+                raise ValueError("Please perform that shortcut yourself.")
 
 
 TEACH = re.compile(r"\b(where(?:'s| is| are| do| can)|show me|how (?:do|can|to)|guide me|point (?:to|out)|explain|teach me|don't click|do not click)\b|कहाँ|कैसे|எங்கே|எப்படி|ఎక్కడ|ఎలా", re.I)

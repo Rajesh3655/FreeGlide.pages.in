@@ -37,6 +37,8 @@ def record(task):
             task.check()
             data = bytes(mic.read(1600)[0])
             chunks.append(data)
+            if len(chunks)%10==0:
+                task.meter(seconds=1, pause=mic.stop, resume=mic.start)
             samples = array.array("h", data)
             loud = math.sqrt(sum(s*s for s in samples) / max(1, len(samples))) > LOUDNESS
             spoke = spoke or loud

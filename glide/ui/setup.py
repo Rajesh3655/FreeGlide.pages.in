@@ -168,7 +168,7 @@ class Preferences(QDialog):
         super().__init__(None, Qt.Dialog | Qt.WindowStaysOnTopHint)
         self.setWindowTitle("Freeglide · Settings")
         self.bar, self.cfg = bar, bar.cfg
-        self.resize(580, 530)
+        self.resize(654, 546)
         self.excluded = protect(self)
         self.fields = {}
         box = QVBoxLayout(self)
@@ -189,7 +189,7 @@ class Preferences(QDialog):
             self.permission(kind)
         self.form.addRow(button("Change Gemini key", lambda: self.bar.setup("key")))
         self.form.addRow(label("Allow screen access for guidance. Desktop actions and global hotkeys also need control permission."))
-        self.page("Voice & notes")
+        self.page("Voice && notes")
         self.choice("Gemini voice", "voice", ["Kore","Puck","Aoede","Charon","Fenrir","Leda","Zephyr"])
         self.device = QComboBox()
         self.device.addItem("System default", None)
@@ -224,7 +224,30 @@ class Preferences(QDialog):
         box.addWidget(button("Save settings", self.save, "primary"))
 
     def extra(self):
-        pass
+        self.page("Usage")
+        budget = self.bar.budget
+        pct = budget.percent(self.cfg)
+        self.form.addRow(label(f"Today  ·  {pct}% used","heading"))
+        self.form.addRow(label(f"{budget.calls} requests   /   {budget.seconds/60:.1f} listening minutes"))
+        for k,title in [("minutes","Daily minutes"),("requests","Daily requests")]:
+            w = QSpinBox()
+            w.setRange(1,100000)
+            w.setValue(getattr(self.cfg,k))
+            self.form.addRow(title,w)
+            self.fields[k] = w.value
+        self.form.addRow(label("The first limit reached ends work. Live turns and Lite requests count toward this local meter. Google may impose separate limits."))
+        self.form.addRow(label("Test a notice without spending any budget"))
+        self.demo = QComboBox()
+        self.demo.addItems([f"{v}%" for v in range(10,101,10)])
+        self.form.addRow(self.demo,button("Preview notice",self.preview))
+        self.page("Private apps")
+        self.form.addRow(label("Stop sharing if a visible window title or application matches any line. Close the private window before starting again."))
+        self.entry("One per line","private",True)
+
+    def preview(self):
+        pct = int(self.demo.currentText()[:-1])
+        self.reject()
+        self.bar.notice(pct,True)
 
     def page(self, name):
         tab = QWidget()

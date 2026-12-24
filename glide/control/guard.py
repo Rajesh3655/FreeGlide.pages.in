@@ -69,11 +69,14 @@ class Watcher:
             self.ui.task.stop.set()
         self.ui.post(self.ui.toggle)
 
-    def pause(self):
+    def pause(self, force=False):
         task = self.ui.task
-        if task and not self.ui.pending and not task.stop.is_set():
+        if task and (force or not self.ui.pending) and not task.stop.is_set():
             task.guard.takeover()
-            task.update("Paused", "You took over · waiting for idle")
+            if self.ui.pending:
+                self.ui.post(lambda: self.ui.answer(False) if self.ui.task is task else None)
+            self.ui.post(lambda: self.ui.status("Paused", "You took over · waiting for idle")
+                         if self.ui.task is task and not self.ui.choice else None)
 
     def key(self, key, injected=False):
         if injected:
@@ -91,7 +94,7 @@ class Watcher:
             if fresh and task.guard.escape():
                 self.ui.post(self.ui.halt)
         elif task and not self.ui.editing:
-            self.pause()
+            self.pause(True)
 
     def release(self, key, injected=False):
         if not injected and key is not None:
@@ -110,8 +113,8 @@ class Watcher:
 
     def click(self,x,y,button,pressed,injected=False):
         if pressed and not injected and not self.ui.inside(x,y):
-            self.pause()
+            self.pause(True)
 
     def scroll(self,x,y,dx,dy,injected=False):
         if not injected and not self.ui.inside(x,y):
-            self.pause()
+            self.pause(True)

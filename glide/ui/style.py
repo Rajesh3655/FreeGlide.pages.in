@@ -9,7 +9,12 @@ def theme(dark=False):
     bg, fg, field, line = ("#14213D", CLOUD, "#203252", "#455773") if dark else (CLOUD, NIGHT, "#FFFFFF", "#d6e2ea")
     return f"""
     QWidget {{ color:{fg}; font-size:15px; }}
-    QDialog, QMenu, QFrame#card, QAbstractItemView, QMessageBox {{ background:{bg}; }}
+    QDialog, QMenu, QFrame#card, QAbstractItemView, QMessageBox, QTabWidget::pane {{ background:{bg}; }}
+    QTabWidget::pane {{border:0; padding-top:10px;}}
+    QTabBar::tab {{padding:8px 9px; background:{bg}; color:{fg}; border-bottom:2px solid {line};}}
+    QTabBar::tab:selected {{border-bottom:3px solid {TEAL};font-weight:bold; color:{'#61DDD7' if dark else TEAL};}}
+    QCheckBox {{spacing:9px;}}
+    QToolTip {{background:{NIGHT}; color:{CLOUD};padding:4px;border-radius:4px;}}
     QFrame#card {{ border:1px solid {line}; border-radius:22px; }}
     QLabel#heading {{font-size:24px;font-weight:700;}}
     QLabel#brand {{color:{'#61DDD7' if dark else TEAL};font-size:17px;font-weight:700;}}
@@ -28,7 +33,7 @@ def theme(dark=False):
     QPushButton#icon:hover {{background:#cee8e9;}}
     QPushButton:pressed {{background:#68c8c9;}}
     QPushButton:disabled {{background:{line};color:#748199;border-color:{line};}}
-    *:focus {{border:2px solid {TEAL};}}
+    QPushButton:focus, QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QListWidget:focus {{border:2px solid {TEAL};}}
     """
 
 
@@ -82,7 +87,7 @@ def button(text, fn, role="", symbol=None):
     b.setAutoDefault(False)
     if symbol:
         b.setIcon(icon(symbol))
-        b.setIconSize(b.sizeHint().expandedTo(b.iconSize()).boundedTo(b.iconSize()) * 1.5)
+        b.setIconSize(b.iconSize() * 1.5)
         b.setFixedSize(36, 36)
     b.clicked.connect(lambda: fn())
     return b

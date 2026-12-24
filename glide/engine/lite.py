@@ -24,7 +24,12 @@ def ask_model(api_key, prompt, jpeg, audio, stop, note):
             "generationConfig": {"responseMimeType": "application/json"}}
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent"
     for attempt in range(3):
-        r = requests.post(url, json=body, headers={"x-goog-api-key": api_key}, timeout=60)
+        if stop.is_set():
+            raise Stopped
+        try:
+            r = requests.post(url, json=body, headers={"x-goog-api-key": api_key}, timeout=60)
+        except requests.RequestException as exc:
+            raise RuntimeError("I'm offline. Check your connection and retry.") from exc
         if r.status_code not in (429, 503) or attempt == 2:
             break
         note("Google's free limit or server is busy. Waiting 30 seconds...")
@@ -35,9 +40,11 @@ def ask_model(api_key, prompt, jpeg, audio, stop, note):
             detail = r.json()["error"]["message"]
         except Exception:
             detail = r.text[:200]
-        if "API key" in detail:
+        if "API key" in detail or r.status_code in (401,403):
             raise PermissionError("Google did not accept this key.")
-        raise RuntimeError(f"Google answered {r.status_code}: {detail[:250]}")
+        if r.status_code==429:
+            raise RuntimeError("Lite quota exhausted. Try again after your limit resets.")
+        raise RuntimeError(f"Google answered {r.status_code}. Please check model availability.")
     try:
         answer = r.json()["candidates"][0]["content"]["parts"]
     except (KeyError, IndexError):

@@ -30,11 +30,14 @@ class Live:
         self.inflight = None
         self.steps = 0
         self.permitted = bool(task.request)
-        self.started = time.monotonic()
+        self.half = False
+        self.since = 0
+        self.busy = False
+        self.last_completed = None
 
     def cancel(self):
         self.epoch += 1
-        if getattr(self,"busy",False) or self.inflight:
+        if self.busy or self.inflight:
             self.t.guard.takeover(0)
         self.media.flush()
         self.permitted = False
@@ -56,17 +59,39 @@ class Live:
         self.frame_at = time.monotonic()
         return True
 
+    async def meter(self,calls=0,seconds=0):
+        event = await asyncio.to_thread(self.t.ui.call,lambda:self.ui.count(self.t,calls,seconds))
+        if event == 100:
+            raise ValueError("Daily budget reached. See Settings → Usage.")
+        if event == 50:
+            self.half = True
+            self.media.listen(False)
+            self.media.flush()
+            if self.busy:
+                self.cancel()
+            self.t.sharing = False
+            if not await asyncio.to_thread(self.t.prompt,"half"):
+                raise Stopped
+            self.t.sharing = True
+            self.half = False
+            self.t.update("Listening" if self.t.voice else "Thinking")
+
     async def send(self):
         t = self.t
         was_on = False
         while True:
             t.check()
-            if not self.busy and time.monotonic()-self.frame_at >= 1 and time.monotonic() >= t.guard.until:
+            if self.half:
+                await asyncio.sleep(.04)
+                continue
+            if (not self.busy or self.ui.pending) and time.monotonic()-self.frame_at >= 1 and time.monotonic() >= t.guard.until:
                 await self.frame()
             while not t.messages.empty():
                 msg = t.messages.get_nowait()
+                await self.meter(calls=1)
                 self.cancel()
                 t.request = msg
+                await self.frame()
                 self.steps = 0
                 self.heard = self.reply = ""
                 self.permitted = True
@@ -82,13 +107,22 @@ class Live:
                 active = False
             if not active and was_on:
                 await self.session.send_realtime_input(audio_stream_end=True)
+                if not t.voice:
+                    self.media.flush()
             was_on = active
             if active:
+                if not self.since:
+                    self.since = time.monotonic()
+                elapsed = time.monotonic()-self.since
+                if elapsed >= 1:
+                    await self.meter(seconds=elapsed)
+                    self.since = time.monotonic()
                 if not self.media.samples.empty():
                     chunk = self.media.samples.get_nowait()
                     await self.session.send_realtime_input(audio=types.Blob(data=chunk,mime_type="audio/pcm;rate=16000"))
                 t.volume = self.media.volume
             else:
+                self.since = 0
                 t.volume = 0
             await asyncio.sleep(.014)
 
@@ -125,13 +159,16 @@ class Live:
                     if sc.interrupted:
                         self.cancel()
                         self.reply = ""
+                        self.heard = ""
                     if sc.input_transcription and sc.input_transcription.text:
+                        if not self.heard and not self.ui.pending and sc.input_transcription.text.strip().lower().strip(".! ") != "stop":
+                            await self.meter(calls=1)
                         self.transcript(sc.input_transcription.text)
                     if sc.output_transcription and sc.output_transcription.text:
                         self.reply += sc.output_transcription.text
                         if not self.ui.pending:
                             self.t.update("Listening" if self.t.voice else "Thinking",self.reply[-700:])
-                    if sc.model_turn and self.t.voice:
+                    if sc.model_turn and self.t.voice and not self.half:
                         for part in sc.model_turn.parts or []:
                             if part.inline_data and part.inline_data.data and part.inline_data.mime_type.startswith("audio/"):
                                 try:
@@ -143,7 +180,7 @@ class Live:
                         self.heard = ""
                         if not self.ui.pending:
                             self.t.update("Listening" if self.t.voice else "Ready", self.reply[-700:])
-                        if not self.t.voice and self.jobs.empty() and not self.busy and not msg.tool_call:
+                        if not self.t.voice and self.jobs.empty() and not self.busy and not msg.tool_call and self.t.messages.empty():
                             return
                 if msg.tool_call:
                     for call in msg.tool_call.function_calls or []:
@@ -158,8 +195,13 @@ class Live:
             self.busy = True
             self.inflight = call.id
             try:
+                while self.half:
+                    t.check()
+                    await asyncio.sleep(.05)
                 if not self.permitted or not t.request:
                     raise ValueError("Wait for a clear user request.")
+                if frame is self.last_completed:
+                    raise TakenOver
                 if generation != t.guard.generation or not frame or frame[2] != generation:
                     raise TakenOver
                 t.guard.snapshot = generation
@@ -173,6 +215,7 @@ class Live:
                 if epoch != self.epoch:
                     continue
                 if proceed:
+                    self.last_completed = frame
                     await self.frame()
                     after = await asyncio.to_thread(t.verify,a,frame[1])
                     if after:
@@ -183,6 +226,8 @@ class Live:
                     self.permitted = False
                     result = {"result":"Stopped or preview only. Do not act again until asked."}
             except TakenOver:
+                if self.ui.pending:
+                    self.ui.post(lambda: self.ui.answer(False) if self.ui.task is t else None)
                 while time.monotonic() < t.guard.until:
                     t.check()
                     await asyncio.sleep(.05)
@@ -207,6 +252,7 @@ class Live:
         t = self.t
         t.check()
         if resume:
+            t.sharing = False
             summary = f"Unfinished request: {t.request[-240:]}. Completed steps: {', '.join(t.history[-4:])[:400]}."
             if SECRET.search(summary):
                 summary = "An interrupted Freeglide task needs review."
@@ -215,11 +261,13 @@ class Live:
             if not await asyncio.to_thread(t.prompt,"resume"):
                 return
             self.permitted = True
+        t.sharing = True
         await self.frame()
         n,count = self.ui.display
         if t.request:
             await session.send_realtime_input(text=f"Display {n} of {count}. "+(
-                "User approved resuming. Check current state first." if resume else t.request))
+                "User approved resuming. Check current state first." if resume else
+                f"Earlier request (context only): {t.context}\nCurrent request: {t.request}"))
         t.update("Listening" if t.voice else "Thinking")
         loops = [asyncio.create_task(fn()) for fn in (self.send,self.receive,self.act)]
         try:
@@ -227,6 +275,7 @@ class Live:
             for future in done:
                 future.result()
         finally:
+            t.sharing = False
             self.cancel()
             for future in loops:
                 future.cancel()
@@ -236,6 +285,8 @@ class Live:
     async def run(self):
         t = self.t
         t.desktop = Desktop(self.ui,t.stop,t.guard)
+        if t.request:
+            await self.meter(calls=1)
         client = genai.Client(api_key=t.key)
         try:
             for attempt in range(3):

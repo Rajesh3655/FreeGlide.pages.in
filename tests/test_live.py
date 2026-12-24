@@ -81,3 +81,45 @@ class LiveTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Stopped):
             self.live.transcript("Stop!")
         self.assertTrue(self.t.stop.is_set())
+
+    async def test_serial_tool_result(self):
+        self.t.request = "Open Notes"
+        self.t.desktop = Mock()
+        self.live.jobs = asyncio.Queue()
+        self.live.session = Session([])
+        frame = (Mock(),b"frame",0)
+        await self.live.jobs.put((self.call,0,0,frame))
+        async def execute_once():
+            with patch.object(self.t,"action",return_value=True) as run, \
+                 patch.object(self.live,"frame",new_callable=AsyncMock) as frame_send, \
+                 patch.object(self.t,"verify",return_value=None):
+                worker = asyncio.create_task(self.live.act())
+                for _ in range(100):
+                    if self.live.session.send_tool_response.await_count:
+                        break
+                    await asyncio.sleep(.01)
+                worker.cancel()
+                await asyncio.gather(worker,return_exceptions=True)
+                run.assert_called_once()
+                frame_send.assert_awaited_once()
+        await execute_once()
+        reply = self.live.session.send_tool_response.call_args.kwargs["function_responses"]
+        self.assertEqual(reply.id,"a")
+
+    async def test_half_pause(self):
+        self.bar.call.return_value = 50
+        self.live.media = Mock()
+        with patch.object(self.t, "prompt",return_value=True) as prompt:
+            await self.live.meter(calls=1)
+            prompt.assert_called_once_with("half")
+        self.live.media.listen.assert_called_once_with(False)
+        self.assertFalse(self.live.half)
+
+    def test_voice_never_approves(self):
+        self.bar.pending = object()
+        self.live.transcript("yes")
+        self.bar.answer.assert_not_called()
+        self.bar.post.assert_not_called()
+        self.live.transcript("no")
+        self.bar.post.call_args.args[0]()
+        self.bar.answer.assert_called_once_with(False)

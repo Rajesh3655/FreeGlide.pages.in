@@ -9,6 +9,8 @@ def windows():
     if OS == "Windows":
         u, k = ctypes.windll.user32, ctypes.windll.kernel32
         k.OpenProcess.restype = wt.HANDLE
+        u.GetForegroundWindow.restype = wt.HWND
+        foreground = u.GetForegroundWindow()
         items = []
 
         @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
@@ -29,7 +31,11 @@ def windows():
             if process:
                 k.QueryFullProcessImageNameW(wt.HANDLE(process),0,name,ctypes.byref(wt.DWORD(1024)))
                 k.CloseHandle(wt.HANDLE(process))
-            items.append((title.value, os.path.basename(name.value), (r.left+r.right)//2,(r.top+r.bottom)//2, hwnd))
+            item = (title.value, os.path.basename(name.value), (r.left+r.right)//2,(r.top+r.bottom)//2, hwnd)
+            if hwnd==foreground:
+                items.insert(0,item)
+            else:
+                items.append(item)
             return True
         u.EnumWindows(visit,0)
         return items

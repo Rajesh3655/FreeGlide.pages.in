@@ -103,3 +103,43 @@ class BarTest(unittest.TestCase):
         w.clear()
         self.assertFalse(w.overlay.layers)
 
+
+    def test_continue_keeps_draft(self):
+        from PySide6.QtCore import Qt
+        w = self.bar
+        w.draft.setPlainText("do this later")
+        w.notice(50, True)
+        QTest.qWait(60)
+        QTest.keyClick(w.positive, Qt.Key_Return)
+        self.app.processEvents()
+        self.assertFalse(w.prompt_row.isVisible())
+        self.assertEqual(w.draft.toPlainText(),"do this later")
+
+    def test_practice_without_permission(self):
+        w = self.bar
+        w.cfg.control = False
+        t = w.task = Task(w,"open Notes",False)
+        self.assertTrue(t.practice)
+        self.assertFalse(t.action(dict(action="open_app",app="Notes",risk="none",target="Notes")))
+
+    def test_approval_waits_for_physical_input(self):
+        from glide.control.guard import Watcher
+        from pynput.keyboard import Key
+        from unittest.mock import Mock
+        w = self.bar
+        t = w.task = Task(w,"send",False)
+        event = threading.Event()
+        w.confirm(t,dict(action="click",target="Send"),event)
+        watcher = Watcher.__new__(Watcher)
+        watcher.ui, watcher.pressed, watcher.k, watcher.hot = w, set(), Mock(), Mock()
+        self.assertFalse(w.yes.isEnabled())
+        QTest.qWait(3450)
+        self.assertTrue(w.yes.isEnabled())
+        watcher.key(Key.f8,True)
+        self.app.processEvents()
+        self.assertFalse(event.is_set())
+        watcher.key(Key.f8,False)
+        self.app.processEvents()
+        self.assertTrue(event.is_set())
+        self.assertTrue(t.approved)
+

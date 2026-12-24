@@ -1,0 +1,40 @@
+[Setup]
+AppId=FreeglideDesktop
+AppName=Freeglide
+AppVersion=1.0.0
+DefaultDirName={localappdata}\Programs\Freeglide
+DefaultGroupName=Freeglide
+PrivilegesRequired=lowest
+Uninstallable=not Portable
+CreateUninstallRegKey=not Portable
+CloseApplications=no
+RestartApplications=no
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+DisableProgramGroupPage=yes
+DisableDirPage=yes
+WizardStyle=modern
+SetupIconFile=glide\assets\Freeglide.ico
+UninstallDisplayIcon={app}\Freeglide.exe
+OutputDir=dist
+OutputBaseFilename=Freeglide-Setup
+Compression=lzma2/fast
+SolidCompression=yes
+
+[Files]
+Source: "dist\Freeglide\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "README.md"; DestDir: "{app}"
+Source: "CHECKLIST.md"; DestDir: "{app}"
+
+[Icons]
+Name: "{group}\Freeglide"; Filename: "{app}\Freeglide.exe"; Check: not Portable
+Name: "{userdesktop}\Freeglide"; Filename: "{app}\Freeglide.exe"; Check: not Portable
+
+[Run]
+Filename: "{app}\Freeglide.exe"; Description: "Open Freeglide"; Flags: nowait postinstall skipifsilent
+
+[Code]
+function Portable: Boolean;
+begin
+  Result := ExpandConstant('{param:PORTABLE|0}') = '1';
+end;

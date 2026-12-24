@@ -3,7 +3,7 @@ import io
 from dataclasses import dataclass
 
 import mss
-from PIL import Image
+from PIL import Image, ImageChops
 from ..settings import OS
 
 
@@ -28,9 +28,24 @@ def protect(widget):
     return False
 
 
+def different(before, after):
+    """Ignore tiny changes like a blinking caret or a clock tick."""
+    if before == after:
+        return False
+    def reduce(data):
+        with Image.open(io.BytesIO(data)) as img:
+            return img.convert("L").resize((256,160))
+    delta = ImageChops.difference(reduce(before), reduce(after))
+    return sum(delta.histogram()[12:]) >= 5
+
+
 def capture(ui, number=None):
     from .windows import windows
     items = windows()
+    blocked = [s.strip().casefold() for s in ui.cfg.private.splitlines() if s.strip()]
+    if blocked and (not items or any(word in (title+" "+app).casefold()
+                                       for title,app,*_ in items for word in blocked)):
+        raise ValueError("Sharing stopped. Close the private window and try again.")
     ui.target_window = items[0][4] if items else None
     ui.target_name = " ".join(items[0][:2]) if items else ""
 

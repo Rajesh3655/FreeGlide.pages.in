@@ -3,11 +3,13 @@ import time
 import threading
 from concurrent.futures import Future
 
-from PySide6.QtCore import Qt, QTimer, Signal, QEvent, QPoint
+from PySide6.QtCore import Qt, QTimer, Signal, QEvent, QPoint, QPropertyAnimation, QEasingCurve
 from PySide6.QtGui import QFontDatabase, QFont, QShortcut
 from PySide6.QtWidgets import (QApplication, QWidget, QFrame, QPlainTextEdit, QVBoxLayout,
                                QHBoxLayout, QMenu, QSystemTrayIcon, QInputDialog, QLineEdit)
 from ..settings import ASSETS, load_key, Settings, HOME, OS
+from ..usage import Budget, remember_history
+from .history import History
 from .setup import Setup, Preferences
 from ..control.screen import protect
 from ..engine.task import Task
@@ -40,6 +42,8 @@ class Bar(QWidget):
         self.setWindowTitle("Freeglide")
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.cfg = Settings()
+        self.budget = Budget()
+        self.persist = False
         self.overlay = Overlay(self)
         self.display = (1,1)
         self.target_name = ""
@@ -67,10 +71,14 @@ class Bar(QWidget):
         self.draft.setAccessibleName("Request")
         self.draft.setPlaceholderText("Talk or type")
         self.draft.setFixedHeight(38)
-        self.draft.textChanged.connect(self.resize_draft)
+        self.grow = QPropertyAnimation(self.draft,b"maximumHeight",self)
+        self.grow.setDuration(130)
+        self.grow.setEasingCurve(QEasingCurve.OutCubic)
+        self.grow.valueChanged.connect(self.fit)
+        self.draft.textChanged.connect(lambda: QTimer.singleShot(0,self.resize_draft))
         self.draft.submit.connect(self.submit)
         self.go = button("Submit request", self.submit, "icon", "go")
-        self.mic = button("Start voice", self.voice, "icon", "mic")
+        self.mic = button("Start voice", self.microphone_click, "icon", "mic")
         self.mute = button("Mute", self.toggle_mute)
         self.mute.hide()
         self.stop_button = button("Stop", self.halt, "stop")
@@ -84,6 +92,12 @@ class Bar(QWidget):
         self.detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.box.addWidget(self.state)
         self.box.addWidget(self.detail)
+        self.banner = label("")
+        self.banner.hide()
+        self.box.addWidget(self.banner)
+        self.banner_timer = QTimer(self)
+        self.banner_timer.setSingleShot(True)
+        self.banner_timer.timeout.connect(self.hide_notice)
         self.question = label("")
         self.box.addWidget(self.question)
         self.actions = QFrame()
@@ -107,6 +121,8 @@ class Bar(QWidget):
         self.box.addWidget(self.prompt_row)
         self.prompt_row.hide()
         self.choice = None
+        self.continue_key = QShortcut("Return", self, lambda: self.choose(True))
+        self.continue_key.setEnabled(False)
         self.menu = QMenu(self)
         self.menu.addAction("Open", self.reveal)
         self.lite = self.menu.addAction("Lite mode")
@@ -116,13 +132,14 @@ class Bar(QWidget):
         self.practice.setCheckable(True)
         self.practice.toggled.connect(self.halt)
         self.menu.addAction("Settings", self.settings)
+        self.menu.addAction("History", self.history)
         self.menu.addAction("Report a problem", self.report)
         self.menu.addAction("Quit", self.quit)
         self.tray = QSystemTrayIcon(icon(), self)
         self.tray.setToolTip("Freeglide")
         self.tray.setContextMenu(self.menu)
         self.tray.activated.connect(lambda why: self.reveal() if why == QSystemTrayIcon.Trigger else None)
-        self.shortcut = QShortcut("Meta+D" if OS == "Darwin" else "Ctrl+D", self, self.voice)
+        self.shortcut = QShortcut("Ctrl+D", self, self.voice)
         self.wave = QTimer(self)
         self.wave.timeout.connect(self.activity)
         self.wave.start(100)
@@ -133,8 +150,16 @@ class Bar(QWidget):
     def eventFilter(self, obj, e):
         if obj is self.logo and e.type() == QEvent.MouseButtonPress:
             self.offset = e.position().toPoint() + obj.pos()
+            self.dragged = False
         if obj is self.logo and e.type() == QEvent.MouseMove and e.buttons() & Qt.LeftButton:
-            self.move(e.globalPosition().toPoint() - self.offset)
+            self.dragged = True
+            pos = e.globalPosition().toPoint()
+            area = (QApplication.screenAt(pos) or self.screen()).availableGeometry()
+            self.move(max(area.left(), min(area.right()-self.width()+1,pos.x()-self.offset.x())), area.top()+14)
+            return True
+        if obj is self.logo and e.type()==QEvent.MouseButtonRelease and getattr(self,"dragged",False):
+            self.logo.setDown(False)
+            self.dragged = False
             return True
         return super().eventFilter(obj, e)
 
@@ -149,11 +174,30 @@ class Bar(QWidget):
         self.close_btn.hide()
 
     def resize_draft(self):
-        self.draft.setFixedHeight(min(152, 15+max(1, self.draft.document().lineCount())*23))
+        metrics = self.draft.fontMetrics()
+        area = metrics.boundingRect(0,0,max(120,self.draft.viewport().width()-13),5000,
+                                    Qt.TextWordWrap | Qt.TextWrapAnywhere, self.draft.toPlainText())
+        height = min(152, max(38, area.height()+16))
+        self.grow.stop()
+        if self.cfg.reduced:
+            self.draft.setFixedHeight(height)
+        else:
+            self.draft.setMinimumHeight(38)
+            self.grow.setStartValue(self.draft.height())
+            self.grow.setEndValue(height)
+            self.grow.start()
         self.fit()
 
     def fit(self):
         QTimer.singleShot(0, self.adjustSize)
+
+    def resizeEvent(self, event):
+        self.rect = self.physical(self)
+        super().resizeEvent(event)
+
+    def moveEvent(self, event):
+        self.rect = self.physical(self)
+        super().moveEvent(event)
 
     def post(self, fn):
         self.queued.emit(fn)
@@ -194,8 +238,20 @@ class Bar(QWidget):
 
     def masks(self):
         self.rect = self.physical(self)
-        return [self.physical(w) for w in QApplication.topLevelWidgets()
-                if w.isVisible() and not getattr(w, "excluded", False) and not getattr(w,"overlay",False)]
+        masks = []
+        for w in QApplication.topLevelWidgets():
+            if not w.isVisible() or getattr(w,"excluded",False):
+                continue
+            if getattr(w,"overlay",False):
+                x,y,_,_ = self.physical(w)
+                ratio = scale(w.screen())
+                for shape in w.shapes:
+                    rect = shape["bounds"].adjusted(-5,-5,5,5)
+                    masks.append((round(x+rect.x()*ratio),round(y+rect.y()*ratio),
+                                  round(rect.width()*ratio),round(rect.height()*ratio)))
+            else:
+                masks.append(self.physical(w))
+        return masks
 
     def away(self, x, y):
         if self.inside(x,y):
@@ -215,7 +271,7 @@ class Bar(QWidget):
         txt = f"{symbols.get(state, '•')}  {state}"
         if self.lite.isChecked():
             txt += "    ·    Lite mode"
-        if self.task:
+        if self.task and getattr(self.task,"sharing",True):
             txt += "    ·    Screen shared"
             if self.task.voice:
                 txt += "    ·    Mic muted" if self.task.muted else "    ·    Mic on"
@@ -233,6 +289,44 @@ class Bar(QWidget):
         if t and t.live and t.voice and not t.muted:
             self.state.setText(self.base_status+"  "+ "▂▃▄▅▆▇"[:1+int(t.volume/20)])
 
+    def history(self):
+        self.halt()
+        modal = History(self)
+        if modal.exec():
+            self.reveal()
+            self.draft.setPlainText(modal.request)
+
+    def hide_notice(self):
+        self.banner.hide()
+        self.fit()
+
+    def notice(self,pct,demo=False):
+        if demo:
+            self.reveal()
+        if pct==50 and demo:
+            self.offer("You've used half of today's budget.","Continue","Stop",
+                       lambda ok: self.status("Ready","Preview complete."))
+        elif pct==100:
+            self.status("Ready","Daily budget reached. Change your limits in Settings → Usage.")
+        else:
+            self.banner.setText(f"{pct}% of today's budget used.")
+            self.banner.show()
+            self.banner_timer.start(20000)
+            self.fit()
+
+    def count(self,task,calls,seconds):
+        if self.task is not task:
+            return 100
+        pct = self.budget.count(self.cfg,calls,seconds)
+        if pct and pct not in (50,100):
+            self.notice(pct)
+        return pct
+
+    def save_history(self,task):
+        if self.persist:
+            self.budget.save()
+            remember_history(task)
+
     def prompt(self, task, kind, event):
         if self.task is not task:
             return
@@ -249,12 +343,15 @@ class Bar(QWidget):
         self.positive.setText(yes)
         self.negative.setText(no)
         self.prompt_row.show()
+        self.positive.setDefault(True)
+        self.continue_key.setEnabled(yes=="Continue")
         self.status("Paused",message)
         self.positive.setFocus()
 
     def choose(self, yes):
         if self.choice:
             fn,self.choice = self.choice,None
+            self.continue_key.setEnabled(False)
             self.prompt_row.hide()
             fn(yes)
             self.fit()
@@ -305,7 +402,7 @@ class Bar(QWidget):
             text, yes = "I need your OK to "+describe(action)+".", "Yes (F8)"
         if "x" in action and "y" in action:
             self.overlay.draw(*task.desktop.xy(action), ms=3600000, color="#FFB000")
-        self.question.setText(text)
+        self.question.setText(text[:1400])
         self.yes.setText(yes)
         self.question.show()
         self.actions.show()
@@ -354,21 +451,25 @@ class Bar(QWidget):
     def halt(self):
         if self.task:
             self.task.stop.set()
+            self.save_history(self.task)
         self.answer(False)
         self.choice = None
+        self.continue_key.setEnabled(False)
         self.prompt_row.hide()
         self.mute.hide()
         self.task = None
         self.clear()
-        self.mic.setIcon(icon("mic"))
+        self.voice_icon()
         self.status("Ready", "Stopped.")
 
     def finished(self, task):
         if task is self.task:
+            self.answer(False)
+            self.save_history(task)
             self.task = None
             self.mute.hide()
             self.context = (task.request or "")[-500:]
-            self.mic.setIcon(icon("mic"))
+            self.voice_icon()
             self.status("Ready", self.detail.text())
 
     def submit(self):
@@ -380,6 +481,12 @@ class Bar(QWidget):
         elif not text or not self.start(text, False):
             return
         self.draft.clear()
+
+    def microphone_click(self):
+        if self.task and self.task.live and self.task.voice:
+            self.halt()
+        else:
+            self.voice()
 
     def voice(self):
         if self.task and self.task.live:
@@ -411,7 +518,10 @@ class Bar(QWidget):
     def report(self):
         HOME.mkdir(parents=True, exist_ok=True)
         log = HOME / "report.txt"
-        log.write_text(f"Freeglide · {OS} · Python {sys.version.split()[0]}\n{self.state.text()}\n", encoding="utf8")
+        log.write_text(f"Freeglide · {OS} · Python {sys.version.split()[0]}\n{time.ctime()}\n"
+                       f"{self.state.text()}\nDisplays: {self.display[1]}\n"
+                       f"Screen consent: {self.cfg.screen}, control: {self.cfg.control}, microphone: {self.cfg.microphone}\n"
+                       f"Budget used: {self.budget.percent(self.cfg)}%\n", encoding="utf8")
         self.reveal()
         self.status("Ready", f"Saved a local report to {log}")
 
@@ -439,6 +549,9 @@ class Bar(QWidget):
         return Setup(self, single).exec()
 
     def start(self, request, voice):
+        if request.lower() in ("clear that","clear drawings"):
+            self.clear()
+            return True
         if self.task and self.task.live and not voice:
             if self.pending:
                 self.answer(False)
@@ -447,6 +560,9 @@ class Bar(QWidget):
             return True
         if self.task:
             self.status("Acting", "Stop the current task first.")
+            return False
+        if self.budget.percent(self.cfg) >= 100:
+            self.notice(100)
             return False
         if not self.key and not self.setup("key"):
             self.status("Ready", "Add a Gemini key in Settings.")
@@ -457,9 +573,6 @@ class Bar(QWidget):
                 if not getattr(self.cfg,k):
                     self.status("Ready", f"Enable {k} access in Settings.")
                     return False
-        if request.lower() in ("clear that","clear drawings"):
-            self.clear()
-            return True
         self.task = Task(self, request, voice)
         self.voice_icon()
         self.status("Listening" if voice else "Thinking")
@@ -469,6 +582,7 @@ class Bar(QWidget):
 
 def application():
     app = QApplication.instance() or QApplication(sys.argv)
+    app.setStyle("Fusion")
     app.setApplicationName("Freeglide")
     app.setWindowIcon(icon())
     app.setQuitOnLastWindowClosed(False)
@@ -482,7 +596,22 @@ def application():
 def main():
     app = application()
     bar = Bar()
+    if "--self-test" in sys.argv:
+        from ..engine.tools import config
+        import keyring
+        from ..engine.audio import sd
+        if sd is None or keyring.get_keyring().priority <= 0 or len(config(bar.cfg).tools[0].function_declarations)!=13:
+            return 2
+        demo = Setup(bar)
+        demo.show()
+        app.processEvents()
+        demo.reject()
+        bar.reveal()
+        QTimer.singleShot(450, bar.quit)
+        return app.exec()
     bar.cfg = Settings.read()
+    bar.budget = Budget(HOME/"usage.json")
+    bar.persist = True
     app.setStyleSheet(theme(bar.cfg.dark))
     if not bar.cfg.setup or not bar.cfg.understood:
         if not bar.setup():
